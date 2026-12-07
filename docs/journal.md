@@ -1,5 +1,8 @@
 # Journal des versions
 
+## v1.9.1 — 07/12/2026
+- Accueil : les deux cases semaine et mois sont réunies dans un bloc « Loisirs » avec icône et lien vers le détail.
+
 ## v1.9 — 07/12/2026
 - Thème clair par défaut, même si l'iPhone est en mode sombre ; choix Clair / Sombre / Auto dans Réglages → Affichage.
 

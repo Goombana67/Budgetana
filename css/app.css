@@ -405,3 +405,14 @@ a.cellule { text-decoration: none; color: inherit; }
 .rappel-modele strong { font-weight: 700; }
 .alerte-sauvegarde { display: flex; gap: 14px; align-items: center; background: var(--surface); border-radius: var(--rayon); padding: 14px; margin-bottom: 6px; }
 .alerte-sauvegarde p { margin: 0; }
+
+/* Accueil : bloc Loisirs */
+.bloc-loisirs { background: var(--cobalt-doux); border-radius: 22px; padding: 6px 8px 8px; margin-bottom: 10px; }
+.bloc-loisirs .duo { margin-bottom: 0; gap: 8px; }
+.bloc-loisirs .tuile { border-radius: 16px; }
+.bloc-loisirs-tete { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px; color: var(--cobalt); text-decoration: none; }
+.icone-loisirs { width: 28px; height: 28px; border-radius: 9px; background: var(--cobalt); display: grid; place-items: center; flex: none; }
+.icone-loisirs svg { width: 17px; height: 17px; fill: none; stroke: var(--sur-cobalt); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.bloc-loisirs-titre { font-family: var(--chiffres); font-size: 17px; font-weight: 700; flex: 1; }
+.bloc-loisirs-lien { font-size: 15px; font-weight: 600; }
+.bloc-loisirs-tete .chevron { border-color: var(--cobalt); opacity: .8; }

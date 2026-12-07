@@ -1,5 +1,5 @@
 # Cahier des charges — Budget
-Version 1.9 — 07/12/2026
+Version 1.9.1 — 07/12/2026
 
 ## 1. Objectif
 Remplacer un tableau Google Sheets de suivi mensuel. À l'ouverture, l'utilisateur voit en un coup d'œil ce qui doit apparaître sur son compte bancaire et ce qui lui reste en loisirs (sur le mois et sur la semaine), pour comparer avec son appli bancaire. Quand les chiffres ne concordent pas, il consulte ses derniers mouvements et les prélèvements attendus pour trouver l'écart.
@@ -60,7 +60,7 @@ Cœur de l'appli : chaque règle de cette section est couverte par des tests.
 - Un dépassement de la dernière semaine s'affiche comme dépassement du mois.
 
 ## 6. Écrans
-- Accueil : en grand, le solde attendu (« Votre compte devrait afficher »), avec sa composition (frais restants + loisirs restants) ; les loisirs restants de la semaine en cours et du mois (avec le budget, le numéro de la semaine et sa date de fin) ; le reste prévu, en vert précédé de « + » ; une alerte « À vérifier » pour chaque débit unique dont le jour prévu est passé sans être marqué débité ; les 10 dernières dépenses, montants en rouge précédés de « − » ; un bouton « + » pour la saisie rapide, présent sur l'Accueil seulement (les autres écrans ont leurs propres boutons d'ajout).
+- Accueil : en grand, le solde attendu (« Votre compte devrait afficher »), avec sa composition (frais restants + loisirs restants) ; les loisirs restants de la semaine en cours et du mois (avec le budget, le numéro de la semaine et sa date de fin), réunis dans un bloc « Loisirs » teinté avec son icône, qui ouvre l'écran Loisirs ; le reste prévu, en vert précédé de « + » ; une alerte « À vérifier » pour chaque débit unique dont le jour prévu est passé sans être marqué débité ; les 10 dernières dépenses, montants en rouge précédés de « − » ; un bouton « + » pour la saisie rapide, présent sur l'Accueil seulement (les autres écrans ont leurs propres boutons d'ajout).
 - Saisie rapide (« + ») : montant (clavier numérique) → destination (Loisirs par défaut, ou une ligne du mois) → date (aujourd'hui par défaut) → note facultative. Objectif : une dépense loisirs saisie en 3 gestes.
 - Frais du mois : un récapitulatif en trois couleurs : à débiter en orange, enveloppes en vert (rouge quand il n'y reste plus rien), déjà débité en rouge précédé de « − ». En dessous, dans le même ordre : les débits uniques pas encore débités, triés par jour, avec un bouton rond « Débité » ; les enveloppes (dépensé / prévu, restant, ajout de dépense) ; tout en bas, les débits déjà passés (pastille grise avec le jour, montant en rouge précédé de « − »). Toucher une ligne ouvre son détail : prévu / débité / restant, sous-postes, dépenses, modification. Sous-totaux par catégorie dépliables, puis paye, frais prévus, budget loisirs et reste prévu.
 - Loisirs : en haut, ce qui reste sur le mois avec une jauge ; puis chaque semaine avec ses dates, son budget, son dépensé, son restant et ses dépenses. La semaine en cours est entièrement encadrée, les semaines à venir sont atténuées, et un dépassement reporté est expliqué (« base − dépassement de la semaine précédente »).

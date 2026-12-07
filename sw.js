@@ -1,6 +1,6 @@
 // Service worker : met l'appli en cache pour qu'elle marche hors ligne.
 // Changer VERSION à chaque livraison (même valeur que js/version.js).
-const VERSION = '1.9.0';
+const VERSION = '1.9.1';
 const CACHE = `budget-${VERSION}`;
 const FICHIERS = [
   './',

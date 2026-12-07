@@ -236,7 +236,13 @@ function vueAccueil() {
         <a href="#loisirs"><span>Loisirs restants</span><strong class="chiffres">${fm(t.loisirsRestants)}</strong></a>
       </div>
     </section>
-    <div class="duo">
+    <section class="bloc-loisirs" aria-label="Loisirs">
+      <a class="bloc-loisirs-tete" href="#loisirs">
+        <span class="icone-loisirs" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h10l-1 7a4 4 0 0 1-8 0zM12 14v6M8 21h8"/></svg></span>
+        <span class="bloc-loisirs-titre">Loisirs</span>
+        <span class="bloc-loisirs-lien">Détail</span><span class="chevron" aria-hidden="true"></span>
+      </a>
+      <div class="duo">
       <a class="tuile" href="#loisirs">
         <span class="tuile-titre">Cette semaine</span>
         <span class="tuile-montant chiffres${sem ? cls(sem.restant) : ''}" data-test="semaine">${sem ? fm(sem.restant) : '—'}</span>
@@ -252,6 +258,7 @@ function vueAccueil() {
         <span class="tuile-pied">${fm(t.loisirsDepenses)} dépensés</span>
       </a>
     </div>
+    </section>
     <div class="groupe"><div class="cellule">
       <span class="cellule-texte"><span>Reste prévu</span><small>à mettre de côté ce mois-ci</small></span>
       <strong class="chiffres ${t.restePrevu >= 0 ? 'positif' : 'negatif'}" data-test="reste-prevu">${t.restePrevu > 0 ? '+' : ''}${fm(t.restePrevu)}</strong></div></div>
