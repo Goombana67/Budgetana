@@ -207,9 +207,11 @@ function vueAccueil() {
     return `<header class="titre-ecran"><h1>Budget</h1></header>
       <div class="groupe pad"><h3>Bienvenue</h3>
         <ol class="etapes">
+          <li>Choisissez vos <strong>règles</strong> : le jour où commence votre mois et ce que deviennent vos loisirs non dépensés ou dépassés.${donnees.reglesChoisies ? ' <span class="badge vert-fond">fait</span>' : ''}</li>
           <li>Préparez votre <strong>modèle</strong> : les dépenses qui reviennent chaque mois (${nbLignes} ligne${nbLignes > 1 ? 's' : ''} pour l'instant).</li>
           <li>Créez votre premier <strong>mois</strong> avec votre paye et votre budget loisirs.</li>
         </ol>
+        <div class="boutons"><button data-action="regles" data-premier="1">${donnees.reglesChoisies ? 'Revoir mes règles' : 'Choisir mes règles'}</button></div>
         <div class="boutons"><a class="bouton" href="#modele">Préparer le modèle</a>
         <button class="principal" data-action="nouveau-mois">Créer ${esc(C.libelleMois(cle))}</button></div>
         <p class="aide">Vous avez déjà une sauvegarde ? <a href="#reglages">Restaurez-la dans Réglages</a>.</p>
@@ -219,9 +221,9 @@ function vueAccueil() {
   const ex = extras(mois);
   const t = C.montantsMois(mois, ex);
   const p = D.periodeDe(donnees, mois);
-  const l = C.etatLoisirs(mois, D.payeDateSuivant(donnees, mois.cle), auj);
+  const l = C.etatLoisirs(mois, D.payeDateSuivant(donnees, mois.cle), auj, p);
   const sem = l.indexCourant !== null ? l.semaines[l.indexCourant] : null;
-  const verif = C.aVerifier(mois, auj);
+  const verif = C.aVerifier(mois, auj, p);
   const derniers = C.derniersMouvements(mois, 10, ex);
   const termine = auj >= p.fin;
 
@@ -298,7 +300,7 @@ function vueFrais() {
   const groupes = C.regrouperParCategorie(mois);
 
   const ligneADebiter = (l) => {
-    const date = C.dateDebitPrevue(mois.cle, l.jour);
+    const date = C.dateDebitPrevue(mois.cle, l.jour, C.moisDecale(mois) ? D.periodeDe(donnees, mois) : null);
     const enRetard = date && auj > date;
     const sous = sousTexteLigne(mois, l);
     return `<div class="cellule" data-test-ligne="${esc(l.libelle)}">
@@ -409,7 +411,7 @@ function vueLoisirs() {
   if (!mois) return pasDeMois('Loisirs');
   const auj = aujourdhui();
   const t = C.montantsMois(mois);
-  const l = C.etatLoisirs(mois, D.payeDateSuivant(donnees, mois.cle), auj);
+  const l = C.etatLoisirs(mois, D.payeDateSuivant(donnees, mois.cle), auj, D.periodeDe(donnees, mois));
   const enCours = D.moisEnCours(donnees);
   const estCourant = enCours && enCours.cle === mois.cle;
   const termine = auj >= l.periode.fin;
@@ -421,7 +423,7 @@ function vueLoisirs() {
       <div class="rangee petit doux" style="margin-top:8px"><span>${fm(t.loisirsDepenses)} dépensés</span><span>budget ${fm(t.loisirsBudget)}</span></div>
       ${l.depassementMois > 0 ? `<p class="aide negatif">Dépassement du mois : ${fm(l.depassementMois)}</p>` : ''}
     </section>
-    <p class="aide marge">${l.semaines.length} semaines de ${fm(l.semaines[0].base)}. Si vous dépassez une semaine, le dépassement est retiré de la suivante ; ce que vous ne dépensez pas reste dans le mois.</p>
+    <p class="aide marge">${l.semaines.length} semaines de ${fm(l.semaines[0].base)}. ${esc(phraseNonDepense(l.regles.nonDepense))} ${esc(phraseDepassement(l.regles.depassement))} <a href="#reglages">Changer les règles</a></p>
     ${l.semaines.map((s, i) => {
     const courante = estCourant && i === l.indexCourant;
     const passee = termine || (l.indexCourant !== null && i < l.indexCourant) || !estCourant;
@@ -434,7 +436,7 @@ function vueLoisirs() {
         <div class="semaine-reste"><strong class="chiffres${cls(s.restant)}">${fm(s.restant)}</strong><small>${s.restant < 0 ? 'dépassé' : (passee && !courante ? 'non dépensé' : 'à dépenser')}</small></div>
       </div>
       <div class="semaine-chiffres"><span>Budget <strong class="chiffres${cls(s.budget)}">${fm(s.budget)}</strong></span><span>Dépensé <strong class="chiffres">${fm(s.depense)}</strong></span></div>
-      ${s.report > 0 ? `<p class="semaine-report">${fm(s.base)} − ${fm(s.report)} dépassés la semaine ${s.numero - 1}</p>` : ''}
+      ${s.ajustement ? `<p class="semaine-report${s.ajustement > 0 ? ' plus' : ''}">${fm(s.base)} ${s.ajustement > 0 ? '+' : '−'} ${fm(Math.abs(s.ajustement))} ${s.ajustement > 0 ? 'non dépensés avant' : 'dépassés avant'}</p>` : ''}
       ${jauge(s.depense, s.budget)}
       <div class="groupe">${s.mouvements.map((m) => ligneMouvement({ ...m, ligneId: '', destination: 'Loisirs' }, { avecDestination: false })).join('')}
         <button class="cellule lien-action" data-action="saisie" data-date="${auj >= s.debut && auj <= s.fin ? auj : s.debut}">+ Ajouter une dépense</button></div>
@@ -474,11 +476,21 @@ function vueModele() {
       <span class="chiffres">${fm(l.prevu)}</span>
       <span class="chevron" aria-hidden="true"></span></div>`;
   };
+  const r0 = C.reglesCompletes(donnees.regles);
   return `<a class="retour" href="#reglages">Réglages</a>
     ${modeleASauvegarder() ? `<div class="bandeau rappel-modele"><span><strong>Modèle modifié.</strong> Sauvegardez-le pour ne pas le perdre.</span>
       <button class="petit-bouton principal" data-action="exporter">Sauvegarder</button></div>` : ''}
     <header class="titre-ecran"><h1>Modèle</h1>
       <p>La base de chaque nouveau mois : <strong class="chiffres">${fm(total)}</strong> de frais permanents</p></header>
+    ${m.lignes.length ? '' : `<div class="groupe pad carte-regles-debut">
+      <h3>Avant de commencer : vos règles</h3>
+      <ul class="etapes">
+        <li>Le mois commence ${esc(phrasePaye(r0.paye))}.</li>
+        <li>${esc(phraseNonDepense(r0.nonDepense))}</li>
+        <li>${esc(phraseDepassement(r0.depassement))}</li>
+      </ul>
+      <div class="boutons"><button class="principal" data-action="regles" data-premier="1">${donnees.reglesChoisies ? 'Revoir mes règles' : 'Choisir mes règles'}</button></div>
+    </div>`}
     <details class="groupe pad" ${m.lignes.length ? '' : 'open'}><summary>Comment remplir le modèle ?</summary>
       <p><strong>Une ligne = un mouvement sur votre relevé bancaire.</strong></p>
       <ul class="etapes">
@@ -802,6 +814,105 @@ function carteModele() {
     </a>`;
 }
 
+// ---------- Règles du mois ----------
+
+function phrasePaye(r) {
+  if (r.type === 'jour') return `le ${r.jour} du mois précédent (vendredi d'avant si week-end)`;
+  if (r.type === 'dernierOuvre') return 'le dernier jour du mois précédent (vendredi d\'avant si week-end)';
+  return 'le 1er du mois (vendredi d\'avant si week-end)';
+}
+function phraseNonDepense(v) {
+  return {
+    mois: 'Ce que vous ne dépensez pas reste dans le mois.',
+    suivante: 'Ce que vous ne dépensez pas passe à la semaine suivante.',
+    repartir: 'Ce que vous ne dépensez pas se répartit sur les semaines restantes.',
+  }[v];
+}
+function phraseDepassement(v) {
+  return {
+    suivante: 'Un dépassement est retiré de la semaine suivante.',
+    repartir: 'Un dépassement est réparti sur les semaines restantes.',
+  }[v];
+}
+
+function carteRegles() {
+  const r = C.reglesCompletes(donnees.regles);
+  return `<button class="cellule" data-action="regles">
+      <span class="pastille cobalt" aria-hidden="true">R</span>
+      <span class="cellule-texte"><span>Règles du mois</span><small>Paye ${esc(phrasePaye(r.paye).replace(/ \\(.*\\)/, ''))}</small></span>
+      <span class="chevron" aria-hidden="true"></span></button>`;
+}
+
+function choixRegle(nom, valeur, choix) {
+  return `<div class="choix-regle">${choix.map((c) => `<label class="option-regle">
+      <input type="radio" name="${nom}" value="${c.v}" ${c.v === valeur ? 'checked' : ''}>
+      <span class="option-texte"><strong>${c.titre}</strong><small>${c.aide}</small></span></label>`).join('')}</div>`;
+}
+
+function ouvrirRegles({ premierLancement = false } = {}) {
+  const r = C.reglesCompletes(donnees.regles);
+  const enCours = D.moisEnCours(donnees);
+  const exemple = (type, jour) => C.formatDateLongue(C.jourDePayeParDefaut('2027-01', { type, jour })).slice(0, -5);
+  const form = feuille('Règles du mois', `
+    <p class="aide" style="margin-top:0">Trois réglages qui décident des dates de vos semaines et de vos budgets loisirs. Vous pourrez les changer plus tard dans Réglages.</p>
+
+    <h3 class="titre-section">1. Quand commence votre mois ?</h3>
+    <p class="aide marge">Le mois commence le jour où la paye arrive. Les semaines de loisirs vont d'une paye à la suivante.</p>
+    ${choixRegle('paye', r.paye.type, [
+    { v: 'premier', titre: 'Le 1er du mois', aide: `Paye de janvier le ${exemple('premier')}. Si le 1er tombe un week-end : le vendredi d'avant.` },
+    { v: 'dernierOuvre', titre: 'À la fin du mois précédent', aide: `Pour une paye sans date fixe, vers la fin du mois : le dernier jour ouvré, ex. ${exemple('dernierOuvre')} pour janvier. Vous corrigez la date exacte en créant chaque mois.` },
+    { v: 'jour', titre: 'Un jour précis du mois précédent', aide: 'Ex. le 25 : le mois de janvier commence le 25 décembre (vendredi d\'avant si week-end).' },
+  ])}
+    <div data-zone-jour><label for="rg-jour">Jour de paye (dans le mois précédent)</label>
+      <input id="rg-jour" name="jour" inputmode="numeric" pattern="[0-9]*" value="${r.paye.jour}"></div>
+
+    <h3 class="titre-section">2. Une semaine où vous dépensez moins que prévu</h3>
+    <p class="aide marge">Exemple : 100 € prévus, 80 € dépensés, il reste 20 €.</p>
+    ${choixRegle('nonDepense', r.nonDepense, [
+    { v: 'mois', titre: 'Le reste reste dans le mois', aide: 'Les semaines suivantes ne changent pas ; les 20 € grossissent votre reste de fin de mois.' },
+    { v: 'suivante', titre: 'Le reste passe à la semaine suivante', aide: 'La semaine d\'après a 120 €.' },
+    { v: 'repartir', titre: 'Le reste se répartit sur les semaines restantes', aide: 'Avec 2 semaines restantes : +10 € pour chacune.' },
+  ])}
+
+    <h3 class="titre-section">3. Une semaine où vous dépassez</h3>
+    <p class="aide marge">Exemple : 100 € prévus, 130 € dépensés, 30 € de trop.</p>
+    ${choixRegle('depassement', r.depassement, [
+    { v: 'suivante', titre: 'Retiré de la semaine suivante', aide: 'La semaine d\'après a 70 €.' },
+    { v: 'repartir', titre: 'Réparti sur les semaines restantes', aide: 'Avec 3 semaines restantes : −10 € pour chacune.' },
+  ])}
+
+    ${enCours && !enCours.clos ? `<label class="case"><input type="checkbox" name="moisEnCours"> Appliquer aussi à ${esc(C.libelleMois(enCours.cle))} (mois en cours)</label>
+      <p class="aide">Sinon, les nouvelles règles commencent au prochain mois créé. Les mois clôturés ne changent jamais.</p>` : ''}`, {
+    texteValider: premierLancement ? 'Valider mes règles' : 'Enregistrer',
+    onValider: (f) => {
+      const type = f.querySelector('[name="paye"]:checked').value;
+      const jour = Number(f.jour.value);
+      if (type === 'jour' && (!Number.isInteger(jour) || jour < 1 || jour > 31)) return erreurFeuille(f, 'Le jour de paye va de 1 à 31.');
+      const nouvelles = C.reglesCompletes({
+        paye: { type, jour: type === 'jour' ? jour : r.paye.jour },
+        nonDepense: f.querySelector('[name="nonDepense"]:checked').value,
+        depassement: f.querySelector('[name="depassement"]:checked').value,
+      });
+      const aussiMois = f.moisEnCours && f.moisEnCours.checked;
+      modifier((d) => {
+        d.regles = nouvelles;
+        d.reglesChoisies = true;
+        if (aussiMois) {
+          const m = D.moisEnCours(d);
+          // Un jour de paye saisi à la main selon l'ancienne règle n'a plus lieu d'être.
+          if (JSON.stringify(m.regles.paye) !== JSON.stringify(nouvelles.paye)) m.payeDate = null;
+          m.regles = C.reglesCompletes(nouvelles);
+        }
+      });
+      toast(aussiMois ? `Règles enregistrées, ${C.libelleMois(enCours.cle)} compris` : 'Règles enregistrées pour les prochains mois');
+      return true;
+    },
+  });
+  const maj = () => { form.querySelector('[data-zone-jour]').hidden = form.querySelector('[name="paye"]:checked').value !== 'jour'; };
+  form.addEventListener('change', maj);
+  maj();
+}
+
 // ---------- Thème ----------
 
 const THEMES = { clair: 'Clair', sombre: 'Sombre', auto: 'Auto' };
@@ -830,6 +941,7 @@ function vueReglages() {
     ${rappel ? `<div class="bandeau"><span>${modeleASauvegarder() ? 'Votre modèle a changé depuis la dernière sauvegarde.' : (donnees.derniereSauvegarde ? 'Votre dernière sauvegarde date d\'avant le dernier mois créé ou de plus de 30 jours.' : 'Aucune sauvegarde pour l\'instant.')}</span></div>` : ''}
     <h2 class="titre-section">Paramétrage</h2>
     ${carteModele()}
+    <div class="groupe">${carteRegles()}</div>
     <h2 class="titre-section">Sauvegarde</h2>
     <div class="groupe">
       <div class="cellule"><span class="cellule-texte"><span>Dernière sauvegarde</span><small>${donnees.mois.length} mois, ${nbMvts} dépenses sur ce téléphone</small></span>
@@ -932,7 +1044,7 @@ function marquerDebite(ligneId) {
   const l = trouverLigne(mois, ligneId);
   if (!l) return;
   const auj = aujourdhui();
-  const prevue = C.dateDebitPrevue(mois.cle, l.jour);
+  const prevue = C.dateDebitPrevue(mois.cle, l.jour, C.moisDecale(mois) ? D.periodeDe(donnees, mois) : null);
   const date = prevue && prevue <= auj ? prevue : auj;
   modifier(() => { l.mouvements.push(nouveauMouvement(l.prevu, date, '')); });
   toast(`${l.libelle} débité`);
@@ -1222,11 +1334,11 @@ function ouvrirCategorie(id) {
 
 // ---------- Mois : création et paramètres ----------
 
-function htmlApercuMois(cle, payeTexte, loisirsTexte) {
+function htmlApercuMois(cle, payeTexte, loisirsTexte, payeDate = null) {
   if (!/^\d{4}-\d{2}$/.test(cle)) return '';
   const paye = C.parseMontant(payeTexte) || 0;
   const loisirs = C.parseMontant(loisirsTexte) || 0;
-  const a = C.apercuNouveauMois(donnees.modele, cle, paye, loisirs, D.projetsDuMois(donnees, cle, aujourdhui()));
+  const a = C.apercuNouveauMois(donnees.modele, cle, paye, loisirs, D.projetsDuMois(donnees, cle, aujourdhui()), donnees.regles, payeDate || null);
   const part = (v) => (paye > 0 ? Math.max(0, Math.min(100, (v / paye) * 100)) : 0);
   const pf = part(a.fraisPrevus + a.misDeCote);
   const pl = Math.min(part(loisirs), 100 - pf);
@@ -1253,14 +1365,20 @@ function ouvrirNouveauMois() {
   const enCours = D.moisEnCours(donnees);
   const payeDefaut = v.paye ? C.montantPourSaisie(v.paye) : '';
   const loisirsDefaut = v.loisirsBudget ? C.montantPourSaisie(v.loisirsBudget) : '';
+  const reglePaye = C.reglesCompletes(donnees.regles).paye;
+  const payeDateDefaut = (cle) => C.jourDePayeParDefaut(cle, reglePaye);
   const form = feuille('Nouveau mois', `
-    <label for="n-cle">Mois</label><input id="n-cle" name="cle" type="month" value="${esc(cleDefaut)}">
+    <div class="deux">
+      <div><label for="n-cle">Mois</label><input id="n-cle" name="cle" type="month" value="${esc(cleDefaut)}"></div>
+      <div><label for="n-date">Paye reçue le</label><input id="n-date" name="payeDate" type="date" value="${esc(payeDateDefaut(cleDefaut))}"></div>
+    </div>
+    <p class="aide">Le mois commence le jour où la paye arrive : ${esc(phrasePaye(reglePaye))}. Corrigez la date si elle est arrivée un autre jour.</p>
     <div class="deux">
       <div><label for="n-paye">Paye (€)</label><input id="n-paye" name="paye" inputmode="decimal" autocomplete="off" value="${esc(payeDefaut)}" placeholder="0,00"></div>
       <div><label for="n-loisirs">Budget loisirs (€)</label><input id="n-loisirs" name="loisirs" inputmode="decimal" autocomplete="off" value="${esc(loisirsDefaut)}" placeholder="0,00"></div>
     </div>
     <h3 class="titre-section">Votre mois en un coup d'œil</h3>
-    <div data-apercu>${htmlApercuMois(cleDefaut, payeDefaut, loisirsDefaut)}</div>
+    <div data-apercu>${htmlApercuMois(cleDefaut, payeDefaut, loisirsDefaut, payeDateDefaut(cleDefaut))}</div>
     ${enCours ? `<p class="aide">${esc(C.libelleMois(enCours.cle))} sera clôturé et son bilan affiché.</p>` : ''}`, {
     texteValider: 'Créer le mois',
     onValider: (f) => {
@@ -1272,7 +1390,8 @@ function ouvrirNouveauMois() {
       const loisirs = C.parseMontant(f.loisirs.value);
       if (paye === null) return erreurFeuille(f, 'Indiquez la paye (ex. 2100).');
       if (loisirs === null || loisirs < 0) return erreurFeuille(f, 'Indiquez le budget loisirs (ex. 400).');
-      const r = D.creerMois(donnees, { cle, paye, loisirsBudget: loisirs });
+      const payeDate = f.payeDate.value && f.payeDate.value !== payeDateDefaut(cle) ? f.payeDate.value : null;
+      const r = D.creerMois(donnees, { cle, paye, loisirsBudget: loisirs, payeDate });
       donnees = r.donnees;
       etat.moisVu = null;
       sauver();
@@ -1284,9 +1403,13 @@ function ouvrirNouveauMois() {
     },
   });
   const majApercu = () => {
-    form.querySelector('[data-apercu]').innerHTML = htmlApercuMois(form.cle.value, form.paye.value, form.loisirs.value);
+    form.querySelector('[data-apercu]').innerHTML = htmlApercuMois(form.cle.value, form.paye.value, form.loisirs.value, form.payeDate.value);
   };
-  form.cle.addEventListener('change', majApercu);
+  form.cle.addEventListener('change', () => {
+    if (/^\d{4}-\d{2}$/.test(form.cle.value)) form.payeDate.value = payeDateDefaut(form.cle.value);
+    majApercu();
+  });
+  form.payeDate.addEventListener('change', majApercu);
   form.paye.addEventListener('input', majApercu);
   form.loisirs.addEventListener('input', majApercu);
 }
@@ -1294,12 +1417,13 @@ function ouvrirNouveauMois() {
 function ouvrirParametresMois() {
   const mois = moisAffiche();
   const p = D.periodeDe(donnees, mois);
-  const l = C.etatLoisirs(mois, D.payeDateSuivant(donnees, mois.cle), aujourdhui());
+  const l = C.etatLoisirs(mois, D.payeDateSuivant(donnees, mois.cle), aujourdhui(), D.periodeDe(donnees, mois));
+  const payeRegle = C.jourDePayeParDefaut(mois.cle, C.reglesCompletes(mois.regles).paye);
   const form = feuille('Paye, loisirs et dates', `
     <div class="deux"><div><label for="p-paye">Paye (€)</label><input id="p-paye" name="paye" inputmode="decimal" value="${esc(C.montantPourSaisie(mois.paye))}"></div>
     <div><label for="p-loisirs">Budget loisirs (€)</label><input id="p-loisirs" name="loisirs" inputmode="decimal" value="${esc(C.montantPourSaisie(mois.loisirsBudget))}"></div></div>
     <label for="p-date">Jour de paye</label><input id="p-date" name="payeDate" type="date" value="${esc(p.debut)}">
-    <p class="aide">Par défaut : ${C.formatDateLongue(C.jourDePayeParDefaut(mois.cle))}. À changer pour un jour férié, par exemple.</p>
+    <p class="aide">Selon vos règles : ${C.formatDateLongue(payeRegle)}. À changer si la paye arrive un autre jour.</p>
     <label for="p-sem">Nombre de semaines</label><input id="p-sem" name="nbSemaines" inputmode="numeric" pattern="[0-9]*" value="${mois.nbSemaines || ''}" placeholder="automatique : ${l.nbAuto}">
     <p class="aide">Laisser vide pour le calcul automatique (nombre de samedis : ${l.nbAuto}). Maximum possible : ${l.nbMax}.</p>`, {
     sousTitre: C.libelleMois(mois.cle),
@@ -1317,7 +1441,7 @@ function ouvrirParametresMois() {
       modifier(() => {
         mois.paye = paye;
         mois.loisirsBudget = loisirs;
-        mois.payeDate = date && date !== C.jourDePayeParDefaut(mois.cle) ? date : null;
+        mois.payeDate = date && date !== payeRegle ? date : null;
         mois.nbSemaines = nb && nb !== l.nbAuto ? nb : null;
       });
       toast('Paramètres du mois enregistrés');
@@ -1412,6 +1536,7 @@ const actions = {
   }),
   'ajouter-categorie': () => ouvrirCategorie(null),
   'nouveau-projet': () => ouvrirProjetForm(null),
+  regles: (ds) => ouvrirRegles({ premierLancement: ds.premier === '1' }),
   'modifier-projet': (ds) => ouvrirProjetForm(ds.id),
   'ouvrir-projet': (ds) => { fermerFeuilles(); location.hash = `#projet-${ds.id}`; },
   'payer-poste': (ds) => payerPoste(ds.id),

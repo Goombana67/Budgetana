@@ -1,5 +1,9 @@
 # Journal des versions
 
+## v2.0 — 07/12/2026
+- Règles du mois réglables : jour de paye (1er du mois, fin du mois précédent, jour précis), non-dépensé (reste dans le mois, semaine suivante, réparti) et dépassement (semaine suivante, réparti). Proposées au premier lancement, modifiables dans Réglages ; les données existantes gardent les règles d'origine.
+- Nouveau mois : date de paye proposée et modifiable. Données au schéma 3 (migration automatique).
+
 ## v1.9.1 — 07/12/2026
 - Accueil : les deux cases semaine et mois sont réunies dans un bloc « Loisirs » avec icône et lien vers le détail.
 

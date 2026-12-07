@@ -1,9 +1,11 @@
 // Données de l'appli : structure, migration, création de mois, export / import.
 // Les fonctions sont pures, sauf charger() et enregistrer() qui touchent au stockage.
 
-import { lignesPourMois, moisSuivant, periodeMois, aujourdhuiISO, projetsDuMois as projetsDuMoisCalc } from './calculs.js';
+import {
+  lignesPourMois, moisSuivant, periodeMois, aujourdhuiISO, projetsDuMois as projetsDuMoisCalc, reglesCompletes,
+} from './calculs.js';
 
-export const SCHEMA = 2;
+export const SCHEMA = 3;
 export const CLE_STOCKAGE = 'budget.donnees.v1';
 
 export function genId() {
@@ -19,6 +21,7 @@ export function donneesVides() {
     modele: { categories: [], lignes: [] },
     mois: [],
     projets: [],
+    regles: reglesCompletes(null),
     derniereSauvegarde: null,
     modeleModifieLe: null,
   };
@@ -31,7 +34,13 @@ export function migrer(brut) {
   if (!d.schema) d.schema = 1;
   // Schéma 2 : ajout des projets (budgets à part), vides par défaut.
   if (d.schema === 1) { d.projets = []; d.schema = 2; }
-  // Futures migrations : if (d.schema === 2) { …; d.schema = 3; }
+  // Schéma 3 : règles du mois réglables. Les données existantes gardent exactement les règles d'origine.
+  if (d.schema === 2) {
+    d.regles = reglesCompletes(null);
+    for (const m of d.mois || []) m.regles = reglesCompletes(null);
+    d.schema = 3;
+  }
+  // Futures migrations : if (d.schema === 3) { …; d.schema = 4; }
   d.modele = d.modele || {};
   d.modele.categories = Array.isArray(d.modele.categories) ? d.modele.categories : [];
   d.modele.lignes = Array.isArray(d.modele.lignes) ? d.modele.lignes : [];
@@ -44,6 +53,8 @@ export function migrer(brut) {
   }
   d.mois.sort((a, b) => (a.cle < b.cle ? -1 : 1));
   d.projets = Array.isArray(d.projets) ? d.projets : [];
+  d.regles = reglesCompletes(d.regles);
+  for (const m of d.mois) m.regles = reglesCompletes(m.regles);
   for (const p of d.projets) {
     p.postes = Array.isArray(p.postes) ? p.postes : [];
     p.mois = Array.isArray(p.mois) ? p.mois : [];
@@ -80,14 +91,23 @@ export function payeDateSuivant(d, cle) {
   const suivant = trouverMois(d, moisSuivant(cle));
   return suivant ? suivant.payeDate || null : null;
 }
+/** Règle du jour de paye d'un mois : la sienne s'il existe, sinon celle des Réglages (prochains mois). */
+export function reglePayeDe(d, cle) {
+  const mois = trouverMois(d, cle);
+  return reglesCompletes(mois ? mois.regles : d.regles).paye;
+}
 export function periodeDe(d, mois) {
-  return periodeMois(mois.cle, mois.payeDate, payeDateSuivant(d, mois.cle));
+  return periodeParCle(d, mois.cle);
 }
 
-/** Période d'un mois par sa clé (avec les jours de paye saisis à la main s'il existe). */
+/** Période d'un mois par sa clé (règles du mois et jours de paye saisis à la main). */
 export function periodeParCle(d, cle) {
   const mois = trouverMois(d, cle);
-  return periodeMois(cle, mois ? mois.payeDate : null, payeDateSuivant(d, cle));
+  // Fin du mois = paye du mois suivant. Tant que ce mois suivant n'est pas créé, on garde la règle
+  // de ce mois-ci : changer les règles des prochains mois ne raccourcit pas le mois en cours.
+  const regle = reglePayeDe(d, cle);
+  const regleSuivante = trouverMois(d, moisSuivant(cle)) ? reglePayeDe(d, moisSuivant(cle)) : (mois ? regle : null);
+  return periodeMois(cle, mois ? mois.payeDate : null, payeDateSuivant(d, cle), regle, regleSuivante);
 }
 
 /** Parts des projets intégrés au mois (vide si aucun projet n'y est intégré). */
@@ -103,7 +123,7 @@ export function cleProposee(d, maintenant = new Date()) {
   const cleAuj = auj.slice(0, 7);
   const suivant = moisSuivant(cleAuj);
   // Si la paye du mois suivant est déjà tombée (vendredi avant un 1er en week-end), c'est déjà lui.
-  return periodeMois(suivant).debut <= auj ? suivant : cleAuj;
+  return periodeMois(suivant, null, null, reglesCompletes(d.regles).paye).debut <= auj ? suivant : cleAuj;
 }
 
 /** Valeurs préremplies : celles du mois précédent. */
@@ -116,7 +136,7 @@ export function valeursProposees(d) {
  * Crée un mois à partir du modèle et clôture le précédent.
  * Renvoie { donnees, moisClos } où moisClos est la clé du mois clôturé (ou null).
  */
-export function creerMois(d, { cle, paye, loisirsBudget, maintenant = new Date(), id = genId }) {
+export function creerMois(d, { cle, paye, loisirsBudget, payeDate = null, maintenant = new Date(), id = genId }) {
   if (trouverMois(d, cle)) throw new Error('Ce mois existe déjà.');
   const nouv = JSON.parse(JSON.stringify(d));
   let moisClos = null;
@@ -127,7 +147,8 @@ export function creerMois(d, { cle, paye, loisirsBudget, maintenant = new Date()
     cle,
     paye,
     loisirsBudget,
-    payeDate: null,
+    payeDate: payeDate || null,
+    regles: reglesCompletes(d.regles),
     nbSemaines: null,
     clos: false,
     creeLe: new Date(maintenant).toISOString(),

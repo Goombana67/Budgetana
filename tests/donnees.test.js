@@ -89,7 +89,7 @@ test('la version du service worker suit celle de l\'appli', () => {
 test('migration vers le schéma 2 : projets vides, rien d\'autre ne change', () => {
   const v1 = { schema: 1, modele: { categories: [], lignes: [] }, mois: [{ cle: '2026-12', paye: 5, lignes: [], loisirs: [] }], derniereSauvegarde: null };
   const m = D.migrer(v1);
-  assert.equal(m.schema, 2);
+  assert.equal(m.schema, D.SCHEMA);
   assert.deepEqual(m.projets, []);
   assert.equal(m.mois[0].paye, 5);
 });
@@ -103,4 +103,35 @@ test('les projets du mois utilisent les jours de paye saisis à la main', () => 
   // Le 30/12 appartient à Janvier (paye avancée au 30/12).
   assert.equal(D.projetsDuMois(d, '2027-01')[0].depense, 1000);
   assert.equal(D.projetsDuMois(d, '2026-12')[0].depense, 0);
+});
+
+test('migration vers le schéma 3 : règles d\'origine pour les données existantes', () => {
+  const v2 = { schema: 2, modele: { categories: [], lignes: [] }, projets: [], mois: [{ cle: '2026-12', paye: 5, lignes: [], loisirs: [] }] };
+  const m = D.migrer(v2);
+  assert.equal(m.schema, 3);
+  assert.deepEqual(m.regles, { paye: { type: 'premier', jour: 25 }, nonDepense: 'mois', depassement: 'suivante' });
+  assert.deepEqual(m.mois[0].regles, m.regles);
+});
+
+test('un nouveau mois copie les règles des Réglages et garde le jour de paye saisi', () => {
+  const d = D.donneesVides();
+  d.regles = { paye: { type: 'jour', jour: 25 }, nonDepense: 'repartir', depassement: 'repartir' };
+  const r = D.creerMois(d, { cle: '2026-12', paye: 1, loisirsBudget: 1, payeDate: '2026-11-27' });
+  const m = r.donnees.mois[0];
+  assert.equal(m.regles.nonDepense, 'repartir');
+  assert.equal(m.payeDate, '2026-11-27');
+  assert.deepEqual(D.periodeDe(r.donnees, m), { debut: '2026-11-27', fin: '2026-12-25' });
+  // Changer les Réglages ensuite ne change pas les règles du mois déjà créé.
+  r.donnees.regles.nonDepense = 'mois';
+  assert.equal(r.donnees.mois[0].regles.nonDepense, 'repartir');
+});
+
+test('changer la règle de paye pour les prochains mois ne raccourcit pas le mois en cours', () => {
+  let d = D.creerMois(D.donneesVides(), { cle: '2026-12', paye: 1, loisirsBudget: 1 }).donnees;
+  d.regles = { paye: { type: 'jour', jour: 25 }, nonDepense: 'mois', depassement: 'suivante' };
+  assert.deepEqual(D.periodeDe(d, d.mois[0]), { debut: '2026-12-01', fin: '2027-01-01' });
+  // Quand janvier est créé avec la nouvelle règle (paye le 25/12), décembre se termine le 24/12.
+  d = D.creerMois(d, { cle: '2027-01', paye: 1, loisirsBudget: 1 }).donnees;
+  assert.deepEqual(D.periodeDe(d, d.mois[0]), { debut: '2026-12-01', fin: '2026-12-25' });
+  assert.deepEqual(D.periodeDe(d, d.mois[1]), { debut: '2026-12-25', fin: '2027-01-25' });
 });

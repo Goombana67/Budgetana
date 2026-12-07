@@ -308,6 +308,8 @@ input:focus, select:focus { outline: 2px solid var(--cobalt); outline-offset: -1
 input.grand { font-family: var(--chiffres); font-size: 36px; font-weight: 700; text-align: center; min-height: 72px; font-variant-numeric: tabular-nums; }
 input[type="date"], input[type="month"] { -webkit-appearance: none; appearance: none; display: block; }
 .deux { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.deux > * { min-width: 0; }
+input { min-width: 0; }
 .sous-poste { display: grid; grid-template-columns: 1fr 110px 44px; gap: 6px; margin-top: 6px; }
 .erreur { color: var(--rouge); font-size: 14px; margin-top: 8px; min-height: 0; }
 .segment { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--trait); padding: 3px; border-radius: 12px; }
@@ -416,3 +418,15 @@ a.cellule { text-decoration: none; color: inherit; }
 .bloc-loisirs-titre { font-family: var(--chiffres); font-size: 17px; font-weight: 700; flex: 1; }
 .bloc-loisirs-lien { font-size: 15px; font-weight: 600; }
 .bloc-loisirs-tete .chevron { border-color: var(--cobalt); opacity: .8; }
+
+/* Règles du mois */
+.choix-regle { display: flex; flex-direction: column; gap: 8px; }
+.option-regle { display: flex; gap: 12px; align-items: flex-start; margin: 0; padding: 12px 14px; background: var(--surface); border-radius: 14px; border: 2px solid transparent; color: var(--encre); font-weight: 400; cursor: pointer; }
+.option-regle input { width: 20px; height: 20px; min-height: 0; margin: 2px 0 0; accent-color: var(--cobalt); flex: none; }
+.option-regle:has(input:checked) { border-color: var(--cobalt); }
+.option-texte { display: flex; flex-direction: column; gap: 2px; }
+.option-texte strong { font-size: 16px; font-weight: 650; }
+.option-texte small { font-size: 13px; line-height: 1.35; }
+.semaine-report.plus { color: var(--vert); }
+.badge.vert-fond { background: var(--vert-doux); color: var(--vert); }
+.carte-regles-debut { box-shadow: inset 0 0 0 1.5px var(--cobalt-doux); }

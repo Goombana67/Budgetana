@@ -1,5 +1,5 @@
 # Cahier des charges — Budget
-Version 1.9.1 — 07/12/2026
+Version 2.0 — 07/12/2026
 
 ## 1. Objectif
 Remplacer un tableau Google Sheets de suivi mensuel. À l'ouverture, l'utilisateur voit en un coup d'œil ce qui doit apparaître sur son compte bancaire et ce qui lui reste en loisirs (sur le mois et sur la semaine), pour comparer avec son appli bancaire. Quand les chiffres ne concordent pas, il consulte ses derniers mouvements et les prélèvements attendus pour trouver l'écart.
@@ -23,7 +23,7 @@ Toute ligne a un montant prévu et une liste de mouvements. Restant d'une ligne 
 Chaque ligne a : libellé, type, montant prévu, catégorie (facultative), jour de débit (facultatif), ordre d'affichage. L'utilisateur choisit le type de chaque ligne ; l'appli n'en impose aucun.
 
 ## 4. Mois
-- « Nouveau mois » crée le mois à partir du modèle. L'utilisateur saisit la paye et le budget loisirs, préremplis avec les valeurs du mois précédent.
+- « Nouveau mois » crée le mois à partir du modèle. L'utilisateur saisit la paye et le budget loisirs, préremplis avec les valeurs du mois précédent, et la date où la paye est arrivée (proposée selon la règle 1, section 5). Le mois copie les règles du mois en vigueur.
 - Avant la création, un aperçu se met à jour pendant la saisie : frais prévus du modèle pour ce mois (dont les paiements échelonnés, avec leur échéance), budget loisirs et son montant par semaine, reste prévu, et une barre qui montre la part de la paye prise par les frais, les loisirs et le reste.
 - Les lignes sont copiées dans le mois : modifier le modèle ensuite ne change pas les mois existants.
 - Dans un mois, on peut ajouter une ligne pour ce mois seulement, modifier ou retirer une ligne. Quand on modifie une ligne issue du modèle, proposer « Appliquer aussi au modèle ».
@@ -40,24 +40,43 @@ Cœur de l'appli : chaque règle de cette section est couverte par des tests.
 - Solde attendu sur le compte = somme des restants de toutes les lignes + loisirs restants du mois. C'est le montant qui doit apparaître sur le compte bancaire à l'instant présent.
 - Projets : par défaut, ils n'entrent dans aucun de ces calculs. Seuls les projets que l'utilisateur a explicitement intégrés à ce mois comptent (section 10) : en mode « enveloppe », la part du mois s'ajoute aux frais prévus et son restant (part − achats rattachés au mois) au solde attendu ; en mode « mis de côté », la part est seulement retirée du reste prévu.
 
+### Règles du mois (réglables)
+Trois règles, choisies au premier lancement (écran de bienvenue ou Modèle vide) et modifiables ensuite dans Réglages → Règles du mois. Chaque mois garde les règles qu'il avait à sa création ; changer les règles vaut pour les prochains mois, et pour le mois en cours seulement si l'utilisateur coche « Appliquer aussi à [mois en cours] ». Les mois clôturés ne changent jamais. Les données créées avant ces réglages gardent les règles d'origine (marquées « par défaut » ci-dessous).
+1. Quand commence le mois (jour de paye) :
+   - le 1er du mois (par défaut) ;
+   - à la fin du mois précédent : le dernier jour du mois précédent ;
+   - un jour précis N du mois précédent (ex. le 25 : janvier commence le 25 décembre).
+   Dans tous les cas, si le jour tombe un samedi ou un dimanche : le vendredi qui précède. En créant un mois, la date de paye est proposée selon la règle et peut être corrigée (paye sans date fixe) ; elle reste modifiable ensuite dans « Paye, loisirs et dates ».
+2. Une semaine où l'on dépense moins que son budget (non-dépensé) :
+   - le reste reste dans le mois (par défaut) : les semaines suivantes ne changent pas ;
+   - le reste passe à la semaine suivante ;
+   - le reste se répartit à parts égales sur les semaines restantes.
+3. Une semaine où l'on dépasse son budget (dépassement) :
+   - retiré de la semaine suivante (par défaut) ;
+   - réparti à parts égales sur les semaines restantes.
+
 ### Période de paye et semaines
-- Jour de paye : le 1er du mois ; si le 1er tombe un samedi ou un dimanche, le vendredi qui précède. Modifiable à la main pour un mois donné (jour férié, par exemple).
-- Période du mois M : du jour de paye de M (inclus) au jour de paye de M+1 (exclu).
+- Jour de paye : selon la règle 1 ; modifiable à la main pour un mois donné (jour férié, paye sans date fixe).
+- Période du mois M : du jour de paye de M (inclus) au jour de paye de M+1 (exclu). Tant que M+1 n'est pas créé, sa paye est calculée avec la règle de M : changer la règle pour les prochains mois ne raccourcit pas le mois en cours ; la nouvelle date s'applique quand on crée M+1.
 - Nombre de semaines = nombre de samedis dans la période. Modifiable à la main.
 - Découpage : la semaine 1 commence le jour de paye ; chaque semaine se termine le dimanche qui suit son samedi ; les jours restants après le dernier dimanche rejoignent la dernière semaine. Un mouvement loisirs est rattaché à la semaine de sa date.
-- Exemples de contrôle :
+- Exemples de contrôle (règle par défaut) :
   - Octobre 2026 : paye le jeudi 01/10, période jusqu'au vendredi 30/10 exclu → 4 semaines.
   - Novembre 2026 : le 1er novembre est un dimanche, donc paye le vendredi 30/10, période jusqu'au mardi 01/12 exclu → 5 semaines (samedis 31/10, 07/11, 14/11, 21/11, 28/11).
   - Décembre 2026 : du 01/12 au 01/01/2027 exclu → 4 semaines.
   - Janvier 2027 : du 01/01 au 01/02 exclu → 5 semaines.
+- Exemples avec les autres règles : « le 25 du mois précédent » → décembre 2026 du mercredi 25/11 au vendredi 25/12 exclu ; « fin du mois précédent » → février 2027 commence le vendredi 29/01 (le 31/01 est un dimanche).
+- Date prévue d'un débit (jour J) : le J du mois ; si le mois commence dans le mois précédent (règles 1b et 1c), le J qui tombe dans la période (ex. période du 25/11 au 24/12 : le 28 → 28/11).
 
 ### Budget loisirs par semaine
-- Budget de base par semaine = budget loisirs ÷ nombre de semaines.
-- Ce qui n'est pas dépensé une semaine n'est pas reporté : il reste dans les loisirs du mois et grossit le reste de fin de mois.
-- Un dépassement est reporté : budget de la semaine n = base − dépassement de la semaine n−1, avec dépassement = max(0, dépenses de la semaine − budget de cette semaine). Le report est cumulatif, et un budget de semaine peut devenir négatif.
-- Exemple : 600 € sur 4 semaines → base 150 €. S1 dépense 180 → budget S2 = 120. S2 dépense 100 → budget S3 = 150 (les 20 € non dépensés ne sont pas reportés). S3 dépense 200 → budget S4 = 100.
+- Budget de base par semaine = budget loisirs ÷ nombre de semaines (les centimes restants vont aux premières semaines).
+- Écart d'une semaine = son budget − ses dépenses. Un écart positif suit la règle 2, un écart négatif (dépassement = −écart) suit la règle 3. Le budget d'une semaine = sa base + les reports reçus ; il peut devenir négatif, et une semaine à budget négatif reporte à son tour ce qui reste dû.
+- La dernière semaine ne reporte rien : son dépassement s'affiche comme dépassement du mois.
+- Exemple avec les règles par défaut : 600 € sur 4 semaines → base 150 €. S1 dépense 180 → budget S2 = 120. S2 dépense 100 → budget S3 = 150 (les 20 € non dépensés restent dans le mois). S3 dépense 200 → budget S4 = 100.
 - Variante : S2 dépense 300 sur un budget de 120 → budget S3 = −30 ; S3 dépense 0 → budget S4 = 120.
-- Un dépassement de la dernière semaine s'affiche comme dépassement du mois.
+- Avec « le reste passe à la semaine suivante » : 400 € sur 4 semaines, S1 dépense 80 → S2 = 120.
+- Avec « réparti sur les semaines restantes » : S1 dépense 70 sur 100 → +10 € pour S2, S3 et S4 ; S1 dépense 130 sur 100 → −10 € pour S2, S3 et S4.
+- L'écran Loisirs rappelle les règles du mois et explique chaque report (« 100 € − 6,67 € dépassés avant », « 100 € + 20 € non dépensés avant »).
 
 ## 6. Écrans
 - Accueil : en grand, le solde attendu (« Votre compte devrait afficher »), avec sa composition (frais restants + loisirs restants) ; les loisirs restants de la semaine en cours et du mois (avec le budget, le numéro de la semaine et sa date de fin), réunis dans un bloc « Loisirs » teinté avec son icône, qui ouvre l'écran Loisirs ; le reste prévu, en vert précédé de « + » ; une alerte « À vérifier » pour chaque débit unique dont le jour prévu est passé sans être marqué débité ; les 10 dernières dépenses, montants en rouge précédés de « − » ; un bouton « + » pour la saisie rapide, présent sur l'Accueil seulement (les autres écrans ont leurs propres boutons d'ajout).
@@ -66,7 +85,7 @@ Cœur de l'appli : chaque règle de cette section est couverte par des tests.
 - Loisirs : en haut, ce qui reste sur le mois avec une jauge ; puis chaque semaine avec ses dates, son budget, son dépensé, son restant et ses dépenses. La semaine en cours est entièrement encadrée, les semaines à venir sont atténuées, et un dépassement reporté est expliqué (« base − dépassement de la semaine précédente »).
 - Modèle (dans Réglages, « Modèle des mois ») : les lignes rangées en trois listes, Débits, Enveloppes et Paiements en plusieurs fois, chacune du plus gros au plus petit montant, avec son total ; ajouter, modifier et supprimer les lignes ; ajouter, modifier, supprimer et réordonner (bouton « Réordonner ») les catégories.
 - Historique (onglet « Mois ») : la liste des mois avec leur reste réel (vert avec « + », rouge s'il est négatif) ; toucher un mois ouvre son bilan.
-- Réglages : en tête, une carte « Modèle des mois » bien visible (total des débits, des enveloppes et par mois, nombre de lignes) qui ouvre le Modèle ; puis sauvegarde, restauration, date de la dernière sauvegarde ; affichage (thème Clair par défaut, Sombre, ou Auto qui suit l'iPhone ; ce choix reste propre au téléphone et n'est pas dans la sauvegarde) ; numéro de version de l'appli.
+- Réglages : en tête, une carte « Modèle des mois » bien visible (total des débits, des enveloppes et par mois, nombre de lignes) qui ouvre le Modèle ; puis « Règles du mois » ; sauvegarde, restauration, date de la dernière sauvegarde ; affichage (thème Clair par défaut, Sombre, ou Auto qui suit l'iPhone ; ce choix reste propre au téléphone et n'est pas dans la sauvegarde) ; numéro de version de l'appli.
 - Projets (onglet de la barre du bas, à la place de Modèle) : la liste des projets avec budget, dépensé, restant et mode ; le détail d'un projet (section 10).
 
 ## 7. Bilan de mois

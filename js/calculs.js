@@ -116,25 +116,68 @@ export function joursDansMois(cle) {
   return new Date(Date.UTC(a, m, 0)).getUTCDate();
 }
 
+// ---------- Règles du mois ----------
+
+/**
+ * Règles réglables (Réglages → Règles du mois). Les valeurs par défaut sont les règles d'origine.
+ * - paye : quand commence le mois.
+ *   { type: 'premier' } = le 1er du mois ; { type: 'jour', jour: N } = le N du mois précédent ;
+ *   { type: 'dernierOuvre' } = le dernier jour du mois précédent. Week-end → le vendredi d'avant.
+ * - nonDepense : ce que devient le budget non dépensé d'une semaine :
+ *   'mois' (reste dans le mois), 'suivante' (passe à la semaine suivante), 'repartir' (réparti sur les semaines restantes).
+ * - depassement : ce que devient un dépassement : 'suivante' (retiré de la semaine suivante) ou 'repartir'.
+ */
+export const REGLES_DEFAUT = Object.freeze({
+  paye: Object.freeze({ type: 'premier', jour: 25 }),
+  nonDepense: 'mois',
+  depassement: 'suivante',
+});
+
+export function reglesCompletes(regles) {
+  const r = regles || {};
+  const paye = { ...REGLES_DEFAUT.paye, ...(r.paye || {}) };
+  if (!['premier', 'jour', 'dernierOuvre'].includes(paye.type)) paye.type = 'premier';
+  paye.jour = Math.min(31, Math.max(1, Math.round(Number(paye.jour) || 25)));
+  return {
+    paye,
+    nonDepense: ['mois', 'suivante', 'repartir'].includes(r.nonDepense) ? r.nonDepense : REGLES_DEFAUT.nonDepense,
+    depassement: ['suivante', 'repartir'].includes(r.depassement) ? r.depassement : REGLES_DEFAUT.depassement,
+  };
+}
+
 // ---------- Période de paye et semaines ----------
 
-/** Le 1er du mois ; s'il tombe un samedi ou un dimanche, le vendredi qui précède. */
-export function jourDePayeParDefaut(cle) {
-  const premier = `${cle}-01`;
-  const js = jourSemaine(premier);
-  if (js === 6) return ajouterJours(premier, -1);
-  if (js === 0) return ajouterJours(premier, -2);
-  return premier;
+function avantWeekEnd(iso) {
+  const js = jourSemaine(iso);
+  if (js === 6) return ajouterJours(iso, -1);
+  if (js === 0) return ajouterJours(iso, -2);
+  return iso;
+}
+
+/**
+ * Jour de paye du mois selon la règle (voir REGLES_DEFAUT). Par défaut : le 1er du mois ;
+ * s'il tombe un samedi ou un dimanche, le vendredi qui précède.
+ */
+export function jourDePayeParDefaut(cle, reglePaye = REGLES_DEFAUT.paye) {
+  const r = reglePaye || REGLES_DEFAUT.paye;
+  if (r.type === 'jour' || r.type === 'dernierOuvre') {
+    const prec = moisPrecedent(cle);
+    const dernier = joursDansMois(prec);
+    const j = r.type === 'dernierOuvre' ? dernier : Math.min(Math.max(1, r.jour || 25), dernier);
+    return avantWeekEnd(`${prec}-${String(j).padStart(2, '0')}`);
+  }
+  return avantWeekEnd(`${cle}-01`);
 }
 
 /**
  * Période du mois : du jour de paye de M (inclus) au jour de paye de M+1 (exclu).
  * payeDate / payeDateSuivant : jour de paye saisi à la main (ou null).
+ * reglePaye / reglePayeSuivant : règle du jour de paye de M et de M+1 (par défaut celle de M).
  */
-export function periodeMois(cle, payeDate = null, payeDateSuivant = null) {
+export function periodeMois(cle, payeDate = null, payeDateSuivant = null, reglePaye = REGLES_DEFAUT.paye, reglePayeSuivant = null) {
   return {
-    debut: payeDate || jourDePayeParDefaut(cle),
-    fin: payeDateSuivant || jourDePayeParDefaut(moisSuivant(cle)),
+    debut: payeDate || jourDePayeParDefaut(cle, reglePaye),
+    fin: payeDateSuivant || jourDePayeParDefaut(moisSuivant(cle), reglePayeSuivant || reglePaye),
   };
 }
 
@@ -178,23 +221,49 @@ export function indexSemaine(semaines, date) {
   return semaines.length - 1;
 }
 
+/** Partage un montant (centimes, signe conservé) en n parts ; les centimes restants vont aux premières parts. */
+function partager(montant, n) {
+  const signe = montant < 0 ? -1 : 1;
+  const abs = Math.abs(montant);
+  const part = Math.floor(abs / n);
+  const reste = abs - part * n;
+  return Array.from({ length: n }, (_, i) => signe * (part + (i < reste ? 1 : 0)));
+}
+
 /**
  * Budgets loisirs par semaine. Base = budget ÷ nombre de semaines (centimes restants
- * répartis sur les premières semaines). Le non-dépensé n'est pas reporté ; le dépassement
- * l'est : budget(n) = base − max(0, dépenses(n−1) − budget(n−1)).
+ * répartis sur les premières semaines). Écart d'une semaine = son budget − ses dépenses :
+ * - écart positif (non dépensé) selon regles.nonDepense : 'mois' rien, 'suivante' +écart à la semaine suivante,
+ *   'repartir' +écart partagé entre les semaines restantes ;
+ * - écart négatif (dépassement) selon regles.depassement : 'suivante' −dépassement à la semaine suivante,
+ *   'repartir' −dépassement partagé entre les semaines restantes.
+ * La dernière semaine ne reporte rien : son dépassement est le dépassement du mois.
+ * Règles par défaut : budget(n) = base − max(0, dépenses(n−1) − budget(n−1)).
  */
-export function budgetsSemaines(budgetLoisirs, nb, depenses) {
-  const base = Math.floor(budgetLoisirs / nb);
-  const reste = budgetLoisirs - base * nb;
+export function budgetsSemaines(budgetLoisirs, nb, depenses, regles = REGLES_DEFAUT) {
+  const r = reglesCompletes(regles);
+  const bases = partager(budgetLoisirs, nb);
+  const ajustements = Array(nb).fill(0);
   const resultat = [];
-  let report = 0;
   for (let i = 0; i < nb; i += 1) {
-    const baseSemaine = base + (i < reste ? 1 : 0);
-    const budget = baseSemaine - report;
+    const budget = bases[i] + ajustements[i];
     const depense = depenses[i] || 0;
-    const depassement = Math.max(0, depense - budget);
-    resultat.push({ base: baseSemaine, report, budget, depense, restant: budget - depense, depassement });
-    report = depassement;
+    const ecart = budget - depense;
+    const depassement = Math.max(0, -ecart);
+    resultat.push({
+      base: bases[i],
+      ajustement: ajustements[i],
+      report: Math.max(0, -ajustements[i]),
+      budget,
+      depense,
+      restant: ecart,
+      depassement,
+    });
+    const restantes = nb - i - 1;
+    if (!restantes || ecart === 0) continue;
+    const regle = ecart > 0 ? r.nonDepense : r.depassement;
+    if (regle === 'suivante') ajustements[i + 1] += ecart;
+    else if (regle === 'repartir') partager(ecart, restantes).forEach((v, k) => { ajustements[i + 1 + k] += v; });
   }
   return resultat;
 }
@@ -260,11 +329,24 @@ export function lignesPourMois(modele, cle, genId) {
   return res;
 }
 
-/** Date prévue du débit : le jour J du mois (ramené au dernier jour si le mois est plus court). */
-export function dateDebitPrevue(cle, jour) {
+/**
+ * Date prévue du débit : le jour J du mois (ramené au dernier jour si le mois est plus court).
+ * Quand le mois commence dans le mois précédent (règle « jour » ou « dernier jour »), et qu'une période
+ * est donnée, c'est le jour J qui tombe dans la période (ex. période du 25/11 au 24/12 : le 28 → 28/11).
+ */
+export function dateDebitPrevue(cle, jour, periode = null) {
   if (!jour) return null;
-  const j = Math.min(Math.max(1, jour), joursDansMois(cle));
-  return `${cle}-${String(j).padStart(2, '0')}`;
+  const date = (c) => `${c}-${String(Math.min(Math.max(1, jour), joursDansMois(c))).padStart(2, '0')}`;
+  if (periode && periode.debut.slice(0, 7) < cle) {
+    const avant = date(periode.debut.slice(0, 7));
+    if (avant >= periode.debut && avant < periode.fin) return avant;
+  }
+  return date(cle);
+}
+
+/** Règle du jour de paye qui fait commencer le mois avant le 1er ? */
+export function moisDecale(mois) {
+  return reglesCompletes(mois && mois.regles).paye.type !== 'premier';
 }
 
 // ---------- Montants du mois ----------
@@ -343,10 +425,11 @@ export function sectionsFrais(mois) {
 }
 
 /** Débits uniques dont le jour prévu est passé sans être marqués débités. */
-export function aVerifier(mois, aujourdhui) {
+export function aVerifier(mois, aujourdhui, periode = null) {
+  const p = moisDecale(mois) ? periode : null;
   return (mois.lignes || [])
     .filter((l) => estTypeDebit(l) && l.jour && !estDebitee(l))
-    .map((l) => ({ ligne: l, date: dateDebitPrevue(mois.cle, l.jour) }))
+    .map((l) => ({ ligne: l, date: dateDebitPrevue(mois.cle, l.jour, p) }))
     .filter((x) => aujourdhui > x.date)
     .sort((a, b) => (a.date < b.date ? -1 : 1));
 }
@@ -378,13 +461,14 @@ export function derniersMouvements(mois, n = 10, projets = []) {
  * État des loisirs du mois : semaines avec budget, dépensé, restant, mouvements,
  * semaine en cours (index ou null si la période est terminée) et dépassement du mois.
  */
-export function etatLoisirs(mois, payeDateSuivant, aujourdhui) {
-  const periode = periodeMois(mois.cle, mois.payeDate, payeDateSuivant);
+export function etatLoisirs(mois, payeDateSuivant, aujourdhui, periodeConnue = null) {
+  const regles = reglesCompletes(mois.regles);
+  const periode = periodeConnue || periodeMois(mois.cle, mois.payeDate, payeDateSuivant, regles.paye);
   const { semaines, nbAuto, nbMax } = decouperSemaines(periode.debut, periode.fin, mois.nbSemaines);
   const mouvementsParSemaine = semaines.map(() => []);
   for (const m of mois.loisirs || []) mouvementsParSemaine[indexSemaine(semaines, m.date)].push(m);
   const depenses = mouvementsParSemaine.map((liste) => somme(liste, (m) => m.montant));
-  const budgets = budgetsSemaines(mois.loisirsBudget || 0, semaines.length, depenses);
+  const budgets = budgetsSemaines(mois.loisirsBudget || 0, semaines.length, depenses, regles);
   let indexCourant = null;
   if (aujourdhui < periode.debut) indexCourant = 0;
   else if (aujourdhui < periode.fin) indexCourant = indexSemaine(semaines, aujourdhui);
@@ -395,6 +479,7 @@ export function etatLoisirs(mois, payeDateSuivant, aujourdhui) {
   }));
   return {
     periode,
+    regles,
     semaines: liste,
     nbAuto,
     nbMax,
@@ -428,13 +513,14 @@ export function modeleRange(modele) {
  * Ce que donnera un mois avant de le créer : frais prévus copiés du modèle (dont les
  * paiements échelonnés du mois), reste prévu, et budget loisirs par semaine.
  */
-export function apercuNouveauMois(modele, cle, paye, loisirsBudget, projets = []) {
+export function apercuNouveauMois(modele, cle, paye, loisirsBudget, projets = [], regles = REGLES_DEFAUT, payeDate = null) {
   const lignes = lignesPourMois(modele, cle, () => '');
   const projEnveloppe = projets.filter((p) => p.mode === 'enveloppe');
   const projCote = projets.filter((p) => p.mode === 'cote');
   const fraisPrevus = somme(lignes, (l) => l.prevu) + somme(projEnveloppe, (p) => p.part);
   const misDeCote = somme(projCote, (p) => p.part);
-  const periode = periodeMois(cle);
+  const r = reglesCompletes(regles);
+  const periode = periodeMois(cle, payeDate, null, r.paye);
   const { semaines } = decouperSemaines(periode.debut, periode.fin);
   const loisirs = Math.max(0, loisirsBudget || 0);
   return {

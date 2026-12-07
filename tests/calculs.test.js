@@ -391,3 +391,66 @@ test('rappel de sauvegarde du modèle', () => {
   assert.equal(C.modeleASauvegarder({ modeleModifieLe: '2026-12-07T10:00:00.000Z', derniereSauvegarde: '2026-12-07T09:00:00.000Z' }), true);
   assert.equal(C.modeleASauvegarder({ modeleModifieLe: '2026-12-07T10:00:00.000Z', derniereSauvegarde: '2026-12-07T11:00:00.000Z' }), false);
 });
+
+// ---------- Règles du mois réglables ----------
+
+test('jour de paye : le N du mois précédent, ou le dernier jour du mois précédent (vendredi d\'avant si week-end)', () => {
+  assert.equal(C.jourDePayeParDefaut('2026-12', { type: 'jour', jour: 25 }), '2026-11-25'); // mercredi
+  assert.equal(C.jourDePayeParDefaut('2027-01', { type: 'jour', jour: 26 }), '2026-12-25'); // 26/12 = samedi → vendredi 25
+  assert.equal(C.jourDePayeParDefaut('2026-12', { type: 'dernierOuvre' }), '2026-11-30'); // lundi
+  assert.equal(C.jourDePayeParDefaut('2027-02', { type: 'dernierOuvre' }), '2027-01-29'); // 31/01 = dimanche → vendredi 29
+  assert.equal(C.jourDePayeParDefaut('2027-03', { type: 'jour', jour: 31 }), '2027-02-26'); // 28/02 = dimanche → vendredi 26
+  assert.equal(C.jourDePayeParDefaut('2026-11'), '2026-10-30'); // règle d'origine inchangée
+  const p = C.periodeMois('2026-12', null, null, { type: 'jour', jour: 25 });
+  assert.deepEqual(p, { debut: '2026-11-25', fin: '2026-12-25' });
+});
+
+test('non-dépensé : reste dans le mois (règle d\'origine)', () => {
+  const r = C.budgetsSemaines(e(400), 4, [e(80), 0, 0, 0], { nonDepense: 'mois', depassement: 'suivante' });
+  assert.deepEqual(r.map((s) => s.budget), [e(100), e(100), e(100), e(100)]);
+});
+
+test('non-dépensé : passe à la semaine suivante', () => {
+  const r = C.budgetsSemaines(e(400), 4, [e(80), e(100), 0, 0], { nonDepense: 'suivante', depassement: 'suivante' });
+  assert.deepEqual(r.map((s) => s.budget), [e(100), e(120), e(120), e(220)]);
+  assert.equal(r[1].ajustement, e(20));
+});
+
+test('non-dépensé : réparti sur les semaines restantes', () => {
+  const r = C.budgetsSemaines(e(400), 4, [e(70), 0, 0, 0], { nonDepense: 'repartir', depassement: 'suivante' });
+  assert.deepEqual(r.map((s) => s.budget), [e(100), e(110), e(110) + e(55), e(110) + e(55) + e(165)]);
+});
+
+test('dépassement : réparti sur les semaines restantes', () => {
+  const r = C.budgetsSemaines(e(400), 4, [e(130), e(90), 0, 0], { nonDepense: 'mois', depassement: 'repartir' });
+  assert.deepEqual(r.map((s) => s.budget), [e(100), e(90), e(90), e(90)]);
+  assert.equal(r[1].report, e(10));
+});
+
+test('dépassement réparti : centimes exacts', () => {
+  const r = C.budgetsSemaines(e(300), 3, [e(110), 0, 0], { nonDepense: 'mois', depassement: 'repartir' });
+  assert.deepEqual(r.map((s) => s.budget), [e(100), e(95), e(95)]);
+  const r2 = C.budgetsSemaines(10000, 4, [10001, 0, 0, 0], { nonDepense: 'mois', depassement: 'repartir' });
+  // 7 501 de dépassement pour 7 500 restants : il manque 1 centime, qui reste dû jusqu'à la dernière semaine.
+  assert.deepEqual(r2.slice(1).map((s) => s.budget), [-1, -1, -1]);
+  assert.equal(r2[3].depassement, 1);
+});
+
+test('débit prévu quand le mois commence le 25 du mois précédent', () => {
+  const periode = { debut: '2026-11-25', fin: '2026-12-25' };
+  assert.equal(C.dateDebitPrevue('2026-12', 28, periode), '2026-11-28');
+  assert.equal(C.dateDebitPrevue('2026-12', 5, periode), '2026-12-05');
+  const m = { cle: '2026-12', regles: { paye: { type: 'jour', jour: 25 } }, lignes: [
+    { id: 'a', libelle: 'Box', type: 'debit', prevu: 100, jour: 28, mouvements: [] }] };
+  assert.equal(C.aVerifier(m, '2026-11-29', periode).length, 1);
+});
+
+test('loisirs du mois avec les règles du mois', () => {
+  const mois = {
+    cle: '2026-12', loisirsBudget: e(400), lignes: [],
+    regles: { paye: { type: 'premier' }, nonDepense: 'suivante', depassement: 'suivante' },
+    loisirs: [{ montant: e(60), date: '2026-12-02' }],
+  };
+  const l = C.etatLoisirs(mois, null, '2026-12-08');
+  assert.equal(l.semaines[1].budget, e(140));
+});
