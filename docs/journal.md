@@ -1,5 +1,8 @@
 # Journal des versions
 
+## v1.9 — 07/12/2026
+- Thème clair par défaut, même si l'iPhone est en mode sombre ; choix Clair / Sombre / Auto dans Réglages → Affichage.
+
 ## v1.8 — 07/12/2026
 - Rappel de sauvegarde du Modèle : bandeau dans le Modèle, mention sur sa carte dans Réglages, et fenêtre « Sauvegardez votre modèle » en quittant le Modèle après une modification.
 

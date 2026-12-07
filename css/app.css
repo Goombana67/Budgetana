@@ -28,8 +28,8 @@
   --chiffres: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   color-scheme: light dark;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
+/* Thème : clair par défaut ; sombre au choix ; automatique = suit l'iPhone (Réglages). */
+:root[data-theme="sombre"] {
     --fond: #0c1220;
     --surface: #161e31;
     --encre: #e8edf8;
@@ -46,8 +46,30 @@
     --orange-doux: #3a2614;
     --hero: #1f2d58;
     --hero-doux: #b3c1ec;
+    color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] {
+    --fond: #0c1220;
+    --surface: #161e31;
+    --encre: #e8edf8;
+    --doux: #8d99b3;
+    --trait: #26304a;
+    --cobalt: #7f9bff;
+    --cobalt-doux: #1d2a52;
+    --sur-cobalt: #0c1220;
+    --vert: #4cc48c;
+    --vert-doux: #143628;
+    --rouge: #ff7a88;
+    --rouge-doux: #3a1a22;
+    --orange: #ffa552;
+    --orange-doux: #3a2614;
+    --hero: #1f2d58;
+    --hero-doux: #b3c1ec;
+    color-scheme: dark;
   }
 }
+:root[data-theme="clair"], :root:not([data-theme]) { color-scheme: light; }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }

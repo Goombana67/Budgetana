@@ -795,6 +795,26 @@ function carteModele() {
     </a>`;
 }
 
+// ---------- Thème ----------
+
+const THEMES = { clair: 'Clair', sombre: 'Sombre', auto: 'Auto' };
+function themeActuel() {
+  try { return localStorage.getItem('budget.theme') || 'clair'; } catch (e) { return 'clair'; }
+}
+function appliquerTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const sombre = theme === 'sombre' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = sombre ? '#0c1220' : '#edf0f5';
+  const schema = document.querySelector('meta[name="color-scheme"]');
+  if (schema) schema.content = sombre ? 'dark' : 'light';
+}
+function choisirTheme(theme) {
+  try { localStorage.setItem('budget.theme', theme); } catch (e) { /* stockage indisponible */ }
+  appliquerTheme(theme);
+  rendre();
+}
+
 let stockageProtege = null;
 function vueReglages() {
   const nbMvts = C.somme(donnees.mois, (m) => C.mouvementsDuMois(m).length);
@@ -811,6 +831,13 @@ function vueReglages() {
       <button class="cellule lien-action" data-action="importer">Restaurer une sauvegarde</button>
     </div>
     <p class="aide marge">Vos données restent uniquement sur ce téléphone. Rangez la sauvegarde dans Fichiers ou iCloud Drive.</p>
+    <h2 class="titre-section">Affichage</h2>
+    <div class="groupe pad">
+      <div class="segment" role="radiogroup" aria-label="Thème">
+        ${Object.entries(THEMES).map(([k, v]) => `<label><input type="radio" name="theme" value="${k}" ${themeActuel() === k ? 'checked' : ''} data-action-theme><span>${v}</span></label>`).join('')}
+      </div>
+      <p class="aide">${themeActuel() === 'auto' ? 'Suit le réglage clair ou sombre de votre iPhone.' : (themeActuel() === 'sombre' ? 'Fond sombre, toujours.' : 'Fond clair, toujours.')}</p>
+    </div>
     <h2 class="titre-section">Appli</h2>
     <div class="groupe">
       <div class="cellule"><span class="cellule-texte">Version</span><strong>Budget ${esc(VERSION)}</strong></div>
@@ -1419,6 +1446,10 @@ document.addEventListener('submit', (e) => {
   e.preventDefault();
   ajouterPoste(e.target);
 });
+document.addEventListener('change', (e) => {
+  if (e.target.matches('[data-action-theme]')) choisirTheme(e.target.value);
+});
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => appliquerTheme(themeActuel()));
 $('#fichier-import').addEventListener('change', (e) => {
   const fichier = e.target.files && e.target.files[0];
   if (fichier) importerFichier(fichier);
@@ -1450,6 +1481,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // ---------- Démarrage ----------
 
+appliquerTheme(themeActuel());
 rendre();
 
 if (navigator.storage && navigator.storage.persist) {

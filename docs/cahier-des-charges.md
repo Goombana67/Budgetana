@@ -1,5 +1,5 @@
 # Cahier des charges — Budget
-Version 1.8 — 07/12/2026
+Version 1.9 — 07/12/2026
 
 ## 1. Objectif
 Remplacer un tableau Google Sheets de suivi mensuel. À l'ouverture, l'utilisateur voit en un coup d'œil ce qui doit apparaître sur son compte bancaire et ce qui lui reste en loisirs (sur le mois et sur la semaine), pour comparer avec son appli bancaire. Quand les chiffres ne concordent pas, il consulte ses derniers mouvements et les prélèvements attendus pour trouver l'écart.
@@ -66,7 +66,7 @@ Cœur de l'appli : chaque règle de cette section est couverte par des tests.
 - Loisirs : en haut, ce qui reste sur le mois avec une jauge ; puis chaque semaine avec ses dates, son budget, son dépensé, son restant et ses dépenses. La semaine en cours est entièrement encadrée, les semaines à venir sont atténuées, et un dépassement reporté est expliqué (« base − dépassement de la semaine précédente »).
 - Modèle (dans Réglages, « Modèle des mois ») : les lignes rangées en trois listes, Débits, Enveloppes et Paiements en plusieurs fois, chacune du plus gros au plus petit montant, avec son total ; ajouter, modifier et supprimer les lignes ; ajouter, modifier, supprimer et réordonner (bouton « Réordonner ») les catégories.
 - Historique (onglet « Mois ») : la liste des mois avec leur reste réel (vert avec « + », rouge s'il est négatif) ; toucher un mois ouvre son bilan.
-- Réglages : en tête, une carte « Modèle des mois » bien visible (total des débits, des enveloppes et par mois, nombre de lignes) qui ouvre le Modèle ; puis sauvegarde, restauration, date de la dernière sauvegarde, numéro de version de l'appli.
+- Réglages : en tête, une carte « Modèle des mois » bien visible (total des débits, des enveloppes et par mois, nombre de lignes) qui ouvre le Modèle ; puis sauvegarde, restauration, date de la dernière sauvegarde ; affichage (thème Clair par défaut, Sombre, ou Auto qui suit l'iPhone ; ce choix reste propre au téléphone et n'est pas dans la sauvegarde) ; numéro de version de l'appli.
 - Projets (onglet de la barre du bas, à la place de Modèle) : la liste des projets avec budget, dépensé, restant et mode ; le détail d'un projet (section 10).
 
 ## 7. Bilan de mois

@@ -18,7 +18,7 @@ Le fonctionnement attendu est décrit dans docs/cahier-des-charges.md : lis-le a
 Le dépôt est public (condition de GitHub Pages gratuit). N'y mets jamais de données personnelles réelles : ni montants, ni salaires, ni noms de créanciers, ni fichiers de sauvegarde. Exemples et tests avec des valeurs fictives.
 
 ## Interface
-- Mobile d'abord (iPhone, mode écran d'accueil) : zones tactiles d'au moins 44 px, respect des zones de sécurité (encoche, barre d'accueil), clavier numérique pour les montants (inputmode="decimal"), mode sombre automatique.
+- Mobile d'abord (iPhone, mode écran d'accueil) : zones tactiles d'au moins 44 px, respect des zones de sécurité (encoche, barre d'accueil), clavier numérique pour les montants (inputmode="decimal"), thème clair par défaut avec choix Clair / Sombre / Auto dans Réglages.
 - Tout en français, avec le vocabulaire du cahier des charges.
 - L'information clé est visible à l'ouverture sans défiler : solde attendu, loisirs restants du mois et de la semaine.
 - Toute suppression demande confirmation ; tout mouvement est modifiable et supprimable.

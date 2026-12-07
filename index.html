@@ -5,9 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Budget</title>
   <meta name="description" content="Suivi personnel des dépenses du mois.">
-  <meta name="theme-color" content="#edf0f5" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0c1220" media="(prefers-color-scheme: dark)">
-  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#edf0f5">
+  <meta name="color-scheme" content="light">
+  <script>
+    // Thème appliqué avant l'affichage (clair par défaut, réglable dans Réglages).
+    (function () {
+      var t = 'clair';
+      try { t = localStorage.getItem('budget.theme') || 'clair'; } catch (e) {}
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Budget">
