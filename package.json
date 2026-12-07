@@ -1,0 +1,9 @@
+{
+  "name": "budgetana",
+  "private": true,
+  "type": "module",
+  "description": "Budget — appli personnelle de suivi des dépenses (PWA, sans dépendance).",
+  "scripts": {
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,244 @@
+// Tests des règles de calcul (cahier des charges, section 5). Lancer : node --test
+// Valeurs fictives uniquement.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as C from '../js/calculs.js';
+
+const e = (euros) => Math.round(euros * 100); // euros → centimes
+
+// ---------- Montants ----------
+
+test('lecture et affichage des montants', () => {
+  assert.equal(C.parseMontant('12'), 1200);
+  assert.equal(C.parseMontant('12,5'), 1250);
+  assert.equal(C.parseMontant('12.05'), 1205);
+  assert.equal(C.parseMontant('1 234,56 €'), 123456);
+  assert.equal(C.parseMontant('-5'), -500);
+  assert.equal(C.parseMontant(''), null);
+  assert.equal(C.parseMontant('abc'), null);
+  assert.equal(C.parseMontant('1,234'), null);
+  assert.equal(C.formatMontant(123456), '1 234,56 €');
+  assert.equal(C.formatMontant(-3000), '−30,00 €');
+  assert.equal(C.formatMontant(5), '0,05 €');
+  assert.equal(C.montantPourSaisie(123456), '1234,56');
+});
+
+// ---------- Jour de paye, période, semaines ----------
+
+test('jour de paye : le 1er, ou le vendredi avant si week-end', () => {
+  assert.equal(C.jourDePayeParDefaut('2026-10'), '2026-10-01'); // jeudi
+  assert.equal(C.jourDePayeParDefaut('2026-11'), '2026-10-30'); // 1er = dimanche
+  assert.equal(C.jourDePayeParDefaut('2026-08'), '2026-07-31'); // 1er = samedi
+  assert.equal(C.jourDePayeParDefaut('2026-12'), '2026-12-01');
+});
+
+test('Octobre 2026 : 01/10 → 30/10 exclu, 4 semaines', () => {
+  const p = C.periodeMois('2026-10');
+  assert.deepEqual(p, { debut: '2026-10-01', fin: '2026-10-30' });
+  assert.equal(C.compterSamedis(p.debut, p.fin), 4);
+  const { semaines } = C.decouperSemaines(p.debut, p.fin);
+  assert.deepEqual(semaines.map((s) => [s.debut, s.fin]), [
+    ['2026-10-01', '2026-10-04'],
+    ['2026-10-05', '2026-10-11'],
+    ['2026-10-12', '2026-10-18'],
+    ['2026-10-19', '2026-10-29'], // jours après le dernier dimanche → dernière semaine
+  ]);
+});
+
+test('Novembre 2026 : paye le vendredi 30/10, jusqu\'au 01/12 exclu, 5 semaines', () => {
+  const p = C.periodeMois('2026-11');
+  assert.deepEqual(p, { debut: '2026-10-30', fin: '2026-12-01' });
+  assert.equal(C.compterSamedis(p.debut, p.fin), 5);
+  const { semaines } = C.decouperSemaines(p.debut, p.fin);
+  assert.deepEqual(semaines.map((s) => [s.debut, s.fin]), [
+    ['2026-10-30', '2026-11-01'],
+    ['2026-11-02', '2026-11-08'],
+    ['2026-11-09', '2026-11-15'],
+    ['2026-11-16', '2026-11-22'],
+    ['2026-11-23', '2026-11-30'],
+  ]);
+});
+
+test('Décembre 2026 : 01/12 → 01/01/2027 exclu, 4 semaines', () => {
+  const p = C.periodeMois('2026-12');
+  assert.deepEqual(p, { debut: '2026-12-01', fin: '2027-01-01' });
+  const { semaines, nbAuto } = C.decouperSemaines(p.debut, p.fin);
+  assert.equal(nbAuto, 4);
+  assert.equal(semaines.length, 4);
+  assert.equal(semaines[0].fin, '2026-12-06');
+  assert.equal(semaines[3].debut, '2026-12-21');
+  assert.equal(semaines[3].fin, '2026-12-31');
+});
+
+test('Janvier 2027 : 01/01 → 01/02 exclu, 5 semaines', () => {
+  const p = C.periodeMois('2027-01');
+  assert.deepEqual(p, { debut: '2027-01-01', fin: '2027-02-01' });
+  const { semaines } = C.decouperSemaines(p.debut, p.fin);
+  assert.equal(semaines.length, 5);
+  assert.deepEqual([semaines[0].debut, semaines[0].fin], ['2027-01-01', '2027-01-03']);
+  assert.deepEqual([semaines[4].debut, semaines[4].fin], ['2027-01-25', '2027-01-31']);
+});
+
+test('jour de paye et nombre de semaines modifiables à la main', () => {
+  // Paye du mois suivant avancée à la main : la période se raccourcit.
+  const p = C.periodeMois('2026-12', null, '2026-12-31');
+  assert.equal(p.fin, '2026-12-31');
+  const trois = C.decouperSemaines('2026-12-01', '2027-01-01', 3);
+  assert.equal(trois.semaines.length, 3);
+  assert.equal(trois.semaines[2].debut, '2026-12-14');
+  assert.equal(trois.semaines[2].fin, '2026-12-31');
+  // Au-delà des découpages possibles, le nombre est borné.
+  const trop = C.decouperSemaines('2026-12-01', '2027-01-01', 9);
+  assert.equal(trop.semaines.length, trop.nbMax);
+});
+
+test('rattachement d\'une date à sa semaine', () => {
+  const { semaines } = C.decouperSemaines('2026-12-01', '2027-01-01');
+  assert.equal(C.indexSemaine(semaines, '2026-12-06'), 0); // dimanche : fin de semaine 1
+  assert.equal(C.indexSemaine(semaines, '2026-12-07'), 1);
+  assert.equal(C.indexSemaine(semaines, '2026-12-31'), 3);
+  assert.equal(C.indexSemaine(semaines, '2026-11-20'), 0); // avant la période
+  assert.equal(C.indexSemaine(semaines, '2027-01-05'), 3); // après la période
+});
+
+// ---------- Budget loisirs par semaine ----------
+
+test('report des dépassements : exemple du cahier des charges', () => {
+  const r = C.budgetsSemaines(e(600), 4, [e(180), e(100), e(200), 0]);
+  assert.deepEqual(r.map((s) => s.budget), [e(150), e(120), e(150), e(100)]);
+  assert.deepEqual(r.map((s) => s.restant), [e(-30), e(20), e(-50), e(100)]);
+});
+
+test('report des dépassements : variante avec budget négatif', () => {
+  const r = C.budgetsSemaines(e(600), 4, [e(180), e(300), 0, 0]);
+  assert.deepEqual(r.map((s) => s.budget), [e(150), e(120), e(-30), e(120)]);
+});
+
+test('dépassement de la dernière semaine = dépassement du mois', () => {
+  const mois = {
+    cle: '2026-12', loisirsBudget: e(400), lignes: [],
+    loisirs: [{ montant: e(130), date: '2026-12-28' }],
+  };
+  const l = C.etatLoisirs(mois, null, '2026-12-29');
+  assert.equal(l.semaines[3].budget, e(100));
+  assert.equal(l.depassementMois, e(30));
+  assert.equal(l.indexCourant, 3);
+});
+
+test('base non divisible : les centimes sont répartis, le total est exact', () => {
+  const r = C.budgetsSemaines(10000, 3, []);
+  assert.deepEqual(r.map((s) => s.budget), [3334, 3333, 3333]);
+  assert.equal(C.somme(r, (s) => s.budget), 10000);
+});
+
+// ---------- Montants du mois et solde attendu ----------
+
+function moisExemple() {
+  return {
+    cle: '2026-12',
+    paye: e(2500),
+    loisirsBudget: e(400),
+    categories: [{ id: 'c1', nom: 'Logement' }],
+    lignes: [
+      { id: 'a', libelle: 'Loyer', type: 'debit', prevu: e(700), jour: 5, categorieId: 'c1', mouvements: [] },
+      { id: 'b', libelle: 'Coiffeur', type: 'enveloppe', prevu: e(80), mouvements: [{ montant: e(20), date: '2026-12-03' }] },
+      { id: 'c', libelle: 'Téléphone', type: 'debit', prevu: e(20), jour: 2, mouvements: [{ montant: e(25), date: '2026-12-02' }] },
+    ],
+    loisirs: [{ montant: e(50), date: '2026-12-02' }, { montant: e(30), date: '2026-12-08' }],
+  };
+}
+
+test('frais prévus, reste prévu, loisirs restants, solde attendu', () => {
+  const t = C.montantsMois(moisExemple());
+  assert.equal(t.fraisPrevus, e(800));
+  assert.equal(t.restePrevu, e(2500 - 800 - 400));
+  assert.equal(t.loisirsRestants, e(320));
+  // restants : loyer 700 + coiffeur 60 + téléphone −5 (dépassement) ; + loisirs 320
+  assert.equal(t.soldeAttendu, e(700 + 60 - 5 + 320));
+});
+
+test('restant d\'une ligne négatif en cas de dépassement', () => {
+  assert.equal(C.restantLigne(moisExemple().lignes[2]), e(-5));
+});
+
+test('alerte « À vérifier » : débit dont le jour est passé sans être débité', () => {
+  const m = moisExemple();
+  assert.equal(C.aVerifier(m, '2026-12-05').length, 0); // le jour même : pas encore
+  const av = C.aVerifier(m, '2026-12-06');
+  assert.equal(av.length, 1);
+  assert.equal(av[0].ligne.libelle, 'Loyer');
+});
+
+test('jour de débit ramené au dernier jour d\'un mois court', () => {
+  assert.equal(C.dateDebitPrevue('2027-02', 31), '2027-02-28');
+});
+
+test('regroupement par catégorie avec sous-totaux', () => {
+  const g = C.regrouperParCategorie(moisExemple());
+  assert.equal(g.length, 2);
+  assert.equal(g[0].categorie.nom, 'Logement');
+  assert.equal(g[0].prevu, e(700));
+  assert.equal(g[1].categorie, null);
+  assert.equal(g[1].restant, e(55));
+});
+
+test('10 derniers mouvements, du plus récent au plus ancien', () => {
+  const liste = C.derniersMouvements(moisExemple(), 10);
+  assert.equal(liste.length, 4);
+  assert.equal(liste[0].date, '2026-12-08');
+  assert.equal(liste[0].destination, 'Loisirs');
+});
+
+// ---------- Paiements échelonnés et copie du modèle ----------
+
+test('paiement échelonné : présent dans ses seuls mois, « échéance k/n »', () => {
+  const l = { id: 'x', type: 'echelonne', prevu: e(100), nbEcheances: 3, moisDepart: '2026-11' };
+  assert.equal(C.echeanceDansMois(l, '2026-10'), null);
+  assert.deepEqual(C.echeanceDansMois(l, '2026-11'), { numero: 1, total: 3 });
+  assert.deepEqual(C.echeanceDansMois(l, '2027-01'), { numero: 3, total: 3 });
+  assert.equal(C.echeanceDansMois(l, '2027-02'), null);
+});
+
+test('copie du modèle dans un mois', () => {
+  let n = 0;
+  const modele = {
+    lignes: [
+      { id: 'm2', libelle: 'B', type: 'enveloppe', prevu: e(50), ordre: 1 },
+      { id: 'm1', libelle: 'A', type: 'debit', prevu: e(30), ordre: 0, sousPostes: [{ libelle: 's', montant: e(30) }] },
+      { id: 'm3', libelle: 'C', type: 'echelonne', prevu: e(40), ordre: 2, nbEcheances: 2, moisDepart: '2027-01' },
+    ],
+  };
+  const dec = C.lignesPourMois(modele, '2026-12', () => `id${n++}`);
+  assert.deepEqual(dec.map((l) => l.libelle), ['A', 'B']);
+  assert.equal(dec[0].modeleId, 'm1');
+  // Copie indépendante : modifier le modèle ne change pas le mois.
+  modele.lignes[1].sousPostes[0].montant = 1;
+  assert.equal(dec[0].sousPostes[0].montant, e(30));
+  const jan = C.lignesPourMois(modele, '2027-01', () => `id${n++}`);
+  assert.deepEqual(jan[2].echeance, { numero: 1, total: 2 });
+});
+
+// ---------- Bilan ----------
+
+test('bilan de mois : reste réel = paye − total des mouvements', () => {
+  const b = C.bilanMois(moisExemple());
+  assert.equal(b.fraisDebites, e(45));
+  assert.equal(b.loisirsDepenses, e(80));
+  assert.equal(b.resteReel, e(2500 - 45 - 80));
+  assert.deepEqual(b.nonDebitees.map((l) => l.libelle), ['Loyer']);
+});
+
+// ---------- Rappel de sauvegarde ----------
+
+test('rappel de sauvegarde', () => {
+  const maintenant = '2026-12-07T10:00:00.000Z';
+  assert.equal(C.rappelSauvegarde({ aDesDonnees: false }, maintenant), false);
+  assert.equal(C.rappelSauvegarde({ aDesDonnees: true, derniereSauvegarde: null }, maintenant), true);
+  assert.equal(C.rappelSauvegarde({ aDesDonnees: true, derniereSauvegarde: '2026-11-01T10:00:00.000Z' }, maintenant), true);
+  assert.equal(C.rappelSauvegarde({
+    aDesDonnees: true, derniereSauvegarde: '2026-12-02T10:00:00.000Z', dernierMoisCreeLe: '2026-12-01T09:00:00.000Z',
+  }, maintenant), false);
+  assert.equal(C.rappelSauvegarde({
+    aDesDonnees: true, derniereSauvegarde: '2026-12-02T10:00:00.000Z', dernierMoisCreeLe: '2026-12-03T09:00:00.000Z',
+  }, maintenant), true);
+});

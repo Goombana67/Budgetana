@@ -1,0 +1,395 @@
+// Calculs de l'appli Budget — module pur : aucun accès au DOM ni au stockage.
+// Montants en centimes (entiers). Dates au format 'AAAA-MM-JJ', mois au format 'AAAA-MM'.
+// Voir docs/cahier-des-charges.md, section 5.
+
+const MS_JOUR = 86400000;
+
+export const TYPES = {
+  debit: 'Débit unique',
+  enveloppe: 'Enveloppe',
+  echelonne: 'Paiement échelonné',
+};
+
+const NOMS_MOIS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet',
+  'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
+const NOMS_JOURS = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
+
+// ---------- Montants ----------
+
+/** Lit un montant saisi (« 12 », « 12,5 », « 1 234,56 », « -5 ») et le rend en centimes, ou null. */
+export function parseMontant(texte) {
+  if (texte === null || texte === undefined) return null;
+  let s = String(texte).trim().replace(/[\s  €]/g, '').replace('−', '-');
+  if (s === '') return null;
+  s = s.replace(',', '.');
+  if (!/^-?\d+(\.\d{0,2})?$/.test(s) && !/^-?\.\d{1,2}$/.test(s)) return null;
+  const negatif = s.startsWith('-');
+  if (negatif) s = s.slice(1);
+  const [ent, dec = ''] = s.split('.');
+  const cents = Number(ent || '0') * 100 + Number((dec + '00').slice(0, 2));
+  return negatif ? -cents : cents;
+}
+
+/** Affiche des centimes au format français : 1 234,56 € (moins typographique si négatif). */
+export function formatMontant(cents, { symbole = true } = {}) {
+  const c = Math.round(Number(cents) || 0);
+  const negatif = c < 0;
+  const abs = Math.abs(c);
+  const euros = Math.floor(abs / 100).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  const dec = String(abs % 100).padStart(2, '0');
+  return (negatif ? '−' : '') + euros + ',' + dec + (symbole ? ' €' : '');
+}
+
+/** Centimes → texte modifiable dans un champ (« 12,50 »). */
+export function montantPourSaisie(cents) {
+  if (cents === null || cents === undefined) return '';
+  return formatMontant(cents, { symbole: false }).replace(/ /g, '').replace('−', '-');
+}
+
+export function somme(liste, f = (x) => x) {
+  return liste.reduce((t, x) => t + (Number(f(x)) || 0), 0);
+}
+
+// ---------- Dates ----------
+
+export function versDate(iso) {
+  const [a, m, j] = iso.split('-').map(Number);
+  return new Date(Date.UTC(a, m - 1, j));
+}
+export function versISO(d) {
+  return d.toISOString().slice(0, 10);
+}
+export function ajouterJours(iso, n) {
+  return versISO(new Date(versDate(iso).getTime() + n * MS_JOUR));
+}
+/** 0 = dimanche … 6 = samedi */
+export function jourSemaine(iso) {
+  return versDate(iso).getUTCDay();
+}
+export function ecartJours(a, b) {
+  return Math.round((versDate(b) - versDate(a)) / MS_JOUR);
+}
+/** Date du jour en heure locale de l'appareil. */
+export function aujourdhuiISO(maintenant = new Date()) {
+  const a = maintenant.getFullYear();
+  const m = String(maintenant.getMonth() + 1).padStart(2, '0');
+  const j = String(maintenant.getDate()).padStart(2, '0');
+  return `${a}-${m}-${j}`;
+}
+export function formatDateCourte(iso) {
+  if (!iso) return '';
+  const [, m, j] = iso.split('-');
+  return `${j}/${m}`;
+}
+export function formatDateLongue(iso) {
+  if (!iso) return '';
+  const [a, m, j] = iso.split('-');
+  return `${NOMS_JOURS[jourSemaine(iso)]} ${j}/${m}/${a}`;
+}
+
+// ---------- Mois ----------
+
+export function moisSuivant(cle) {
+  let [a, m] = cle.split('-').map(Number);
+  m += 1;
+  if (m > 12) { m = 1; a += 1; }
+  return `${a}-${String(m).padStart(2, '0')}`;
+}
+export function moisPrecedent(cle) {
+  let [a, m] = cle.split('-').map(Number);
+  m -= 1;
+  if (m < 1) { m = 12; a -= 1; }
+  return `${a}-${String(m).padStart(2, '0')}`;
+}
+/** Nombre de mois de a vers b (b − a). */
+export function ecartMois(a, b) {
+  const [ya, ma] = a.split('-').map(Number);
+  const [yb, mb] = b.split('-').map(Number);
+  return (yb - ya) * 12 + (mb - ma);
+}
+export function libelleMois(cle) {
+  const [a, m] = cle.split('-').map(Number);
+  return `${NOMS_MOIS[m - 1]} ${a}`;
+}
+export function joursDansMois(cle) {
+  const [a, m] = cle.split('-').map(Number);
+  return new Date(Date.UTC(a, m, 0)).getUTCDate();
+}
+
+// ---------- Période de paye et semaines ----------
+
+/** Le 1er du mois ; s'il tombe un samedi ou un dimanche, le vendredi qui précède. */
+export function jourDePayeParDefaut(cle) {
+  const premier = `${cle}-01`;
+  const js = jourSemaine(premier);
+  if (js === 6) return ajouterJours(premier, -1);
+  if (js === 0) return ajouterJours(premier, -2);
+  return premier;
+}
+
+/**
+ * Période du mois : du jour de paye de M (inclus) au jour de paye de M+1 (exclu).
+ * payeDate / payeDateSuivant : jour de paye saisi à la main (ou null).
+ */
+export function periodeMois(cle, payeDate = null, payeDateSuivant = null) {
+  return {
+    debut: payeDate || jourDePayeParDefaut(cle),
+    fin: payeDateSuivant || jourDePayeParDefaut(moisSuivant(cle)),
+  };
+}
+
+export function compterSamedis(debut, fin) {
+  let n = 0;
+  for (let d = debut; d < fin; d = ajouterJours(d, 1)) if (jourSemaine(d) === 6) n += 1;
+  return n;
+}
+
+/**
+ * Découpe la période en semaines. La semaine 1 commence le jour de paye ; chaque semaine
+ * se termine le dimanche qui suit son samedi ; les jours après le dernier dimanche
+ * rejoignent la dernière semaine.
+ * nbManuel : nombre de semaines saisi à la main (ou null) — borné aux découpages possibles.
+ * Renvoie { semaines: [{numero, debut, fin (inclus)}], nbAuto, nbMax }.
+ */
+export function decouperSemaines(debut, fin, nbManuel = null) {
+  const nbAuto = Math.max(1, compterSamedis(debut, fin));
+  const coupures = [];
+  for (let d = debut; d < fin; d = ajouterJours(d, 1)) {
+    const lendemain = ajouterJours(d, 1);
+    if (jourSemaine(d) === 0 && ajouterJours(d, -1) >= debut && lendemain < fin) coupures.push(d);
+  }
+  const nbMax = coupures.length + 1;
+  let nb = nbManuel ? Math.round(nbManuel) : nbAuto;
+  nb = Math.min(Math.max(1, nb), nbMax);
+  const semaines = [];
+  let depart = debut;
+  for (let i = 0; i < nb - 1; i += 1) {
+    semaines.push({ numero: i + 1, debut: depart, fin: coupures[i] });
+    depart = ajouterJours(coupures[i], 1);
+  }
+  semaines.push({ numero: nb, debut: depart, fin: ajouterJours(fin, -1) });
+  return { semaines, nbAuto, nbMax };
+}
+
+/** Index (0…) de la semaine d'une date ; une date hors période va à la première ou dernière semaine. */
+export function indexSemaine(semaines, date) {
+  if (date < semaines[0].debut) return 0;
+  for (let i = 0; i < semaines.length; i += 1) if (date <= semaines[i].fin) return i;
+  return semaines.length - 1;
+}
+
+/**
+ * Budgets loisirs par semaine. Base = budget ÷ nombre de semaines (centimes restants
+ * répartis sur les premières semaines). Le non-dépensé n'est pas reporté ; le dépassement
+ * l'est : budget(n) = base − max(0, dépenses(n−1) − budget(n−1)).
+ */
+export function budgetsSemaines(budgetLoisirs, nb, depenses) {
+  const base = Math.floor(budgetLoisirs / nb);
+  const reste = budgetLoisirs - base * nb;
+  const resultat = [];
+  let report = 0;
+  for (let i = 0; i < nb; i += 1) {
+    const baseSemaine = base + (i < reste ? 1 : 0);
+    const budget = baseSemaine - report;
+    const depense = depenses[i] || 0;
+    const depassement = Math.max(0, depense - budget);
+    resultat.push({ base: baseSemaine, budget, depense, restant: budget - depense, depassement });
+    report = depassement;
+  }
+  return resultat;
+}
+
+// ---------- Lignes ----------
+
+export function depenseLigne(ligne) {
+  return somme(ligne.mouvements || [], (m) => m.montant);
+}
+export function restantLigne(ligne) {
+  return (ligne.prevu || 0) - depenseLigne(ligne);
+}
+export function estDebitee(ligne) {
+  return (ligne.mouvements || []).length > 0;
+}
+export function estTypeDebit(ligne) {
+  return ligne.type === 'debit' || ligne.type === 'echelonne';
+}
+export function prevuDepuisSousPostes(sousPostes) {
+  return somme(sousPostes || [], (s) => s.montant);
+}
+
+/** Échéance d'un paiement échelonné pour un mois donné : { numero, total } ou null. */
+export function echeanceDansMois(ligne, cle) {
+  if (ligne.type !== 'echelonne' || !ligne.moisDepart || !ligne.nbEcheances) return null;
+  const k = ecartMois(ligne.moisDepart, cle);
+  if (k < 0 || k >= ligne.nbEcheances) return null;
+  return { numero: k + 1, total: ligne.nbEcheances };
+}
+
+/** État d'un paiement échelonné par rapport à un mois : 'a-venir', 'en-cours' ou 'termine'. */
+export function etatEchelonne(ligne, cle) {
+  const k = ecartMois(ligne.moisDepart, cle);
+  if (k < 0) return 'a-venir';
+  if (k >= ligne.nbEcheances) return 'termine';
+  return 'en-cours';
+}
+
+/** Lignes du modèle à copier dans un mois (les échelonnés seulement pour leurs mois). */
+export function lignesPourMois(modele, cle, genId) {
+  const res = [];
+  const lignes = [...(modele.lignes || [])].sort((a, b) => (a.ordre ?? 0) - (b.ordre ?? 0));
+  for (const l of lignes) {
+    let echeance = null;
+    if (l.type === 'echelonne') {
+      echeance = echeanceDansMois(l, cle);
+      if (!echeance) continue;
+    }
+    res.push({
+      id: genId(),
+      modeleId: l.id,
+      libelle: l.libelle,
+      type: l.type,
+      prevu: l.prevu,
+      categorieId: l.categorieId || null,
+      jour: l.jour || null,
+      sousPostes: (l.sousPostes || []).map((s) => ({ ...s })),
+      echeance,
+      ordre: res.length,
+      mouvements: [],
+    });
+  }
+  return res;
+}
+
+/** Date prévue du débit : le jour J du mois (ramené au dernier jour si le mois est plus court). */
+export function dateDebitPrevue(cle, jour) {
+  if (!jour) return null;
+  const j = Math.min(Math.max(1, jour), joursDansMois(cle));
+  return `${cle}-${String(j).padStart(2, '0')}`;
+}
+
+// ---------- Montants du mois ----------
+
+export function montantsMois(mois) {
+  const lignes = mois.lignes || [];
+  const fraisPrevus = somme(lignes, (l) => l.prevu);
+  const fraisDepenses = somme(lignes, depenseLigne);
+  const restantsLignes = somme(lignes, restantLigne);
+  const loisirsBudget = mois.loisirsBudget || 0;
+  const loisirsDepenses = somme(mois.loisirs || [], (m) => m.montant);
+  const loisirsRestants = loisirsBudget - loisirsDepenses;
+  return {
+    paye: mois.paye || 0,
+    fraisPrevus,
+    fraisDepenses,
+    loisirsBudget,
+    loisirsDepenses,
+    loisirsRestants,
+    restePrevu: (mois.paye || 0) - fraisPrevus - loisirsBudget,
+    soldeAttendu: restantsLignes + loisirsRestants,
+  };
+}
+
+/** Lignes regroupées par catégorie (ordre des catégories du mois, « Sans catégorie » à la fin). */
+export function regrouperParCategorie(mois) {
+  const cats = mois.categories || [];
+  const lignes = [...(mois.lignes || [])].sort((a, b) => (a.ordre ?? 0) - (b.ordre ?? 0));
+  const groupes = cats.map((c) => ({ categorie: c, lignes: [] }));
+  const sans = { categorie: null, lignes: [] };
+  for (const l of lignes) {
+    const g = groupes.find((x) => x.categorie.id === l.categorieId);
+    (g || sans).lignes.push(l);
+  }
+  if (sans.lignes.length) groupes.push(sans);
+  return groupes
+    .filter((g) => g.lignes.length)
+    .map((g) => ({
+      ...g,
+      prevu: somme(g.lignes, (l) => l.prevu),
+      depense: somme(g.lignes, depenseLigne),
+      restant: somme(g.lignes, restantLigne),
+    }));
+}
+
+/** Débits uniques dont le jour prévu est passé sans être marqués débités. */
+export function aVerifier(mois, aujourdhui) {
+  return (mois.lignes || [])
+    .filter((l) => estTypeDebit(l) && l.jour && !estDebitee(l))
+    .map((l) => ({ ligne: l, date: dateDebitPrevue(mois.cle, l.jour) }))
+    .filter((x) => aujourdhui > x.date)
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+/** Tous les mouvements du mois (lignes et loisirs), du plus récent au plus ancien. */
+export function mouvementsDuMois(mois) {
+  const tous = [];
+  for (const l of mois.lignes || []) {
+    for (const m of l.mouvements || []) tous.push({ ...m, ligneId: l.id, destination: l.libelle });
+  }
+  for (const m of mois.loisirs || []) tous.push({ ...m, ligneId: null, destination: 'Loisirs' });
+  return tous.sort((a, b) => {
+    if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+    return (b.creeLe || '') < (a.creeLe || '') ? -1 : 1;
+  });
+}
+export function derniersMouvements(mois, n = 10) {
+  return mouvementsDuMois(mois).slice(0, n);
+}
+
+// ---------- Loisirs par semaine ----------
+
+/**
+ * État des loisirs du mois : semaines avec budget, dépensé, restant, mouvements,
+ * semaine en cours (index ou null si la période est terminée) et dépassement du mois.
+ */
+export function etatLoisirs(mois, payeDateSuivant, aujourdhui) {
+  const periode = periodeMois(mois.cle, mois.payeDate, payeDateSuivant);
+  const { semaines, nbAuto, nbMax } = decouperSemaines(periode.debut, periode.fin, mois.nbSemaines);
+  const mouvementsParSemaine = semaines.map(() => []);
+  for (const m of mois.loisirs || []) mouvementsParSemaine[indexSemaine(semaines, m.date)].push(m);
+  const depenses = mouvementsParSemaine.map((liste) => somme(liste, (m) => m.montant));
+  const budgets = budgetsSemaines(mois.loisirsBudget || 0, semaines.length, depenses);
+  let indexCourant = null;
+  if (aujourdhui < periode.debut) indexCourant = 0;
+  else if (aujourdhui < periode.fin) indexCourant = indexSemaine(semaines, aujourdhui);
+  const liste = semaines.map((s, i) => ({
+    ...s,
+    ...budgets[i],
+    mouvements: [...mouvementsParSemaine[i]].sort((a, b) => (a.date < b.date ? 1 : -1)),
+  }));
+  return {
+    periode,
+    semaines: liste,
+    nbAuto,
+    nbMax,
+    indexCourant,
+    depassementMois: liste[liste.length - 1].depassement,
+  };
+}
+
+// ---------- Bilan ----------
+
+export function bilanMois(mois) {
+  const t = montantsMois(mois);
+  return {
+    paye: t.paye,
+    fraisPrevus: t.fraisPrevus,
+    fraisDebites: t.fraisDepenses,
+    loisirsPrevus: t.loisirsBudget,
+    loisirsDepenses: t.loisirsDepenses,
+    restePrevu: t.restePrevu,
+    resteReel: t.paye - t.fraisDepenses - t.loisirsDepenses,
+    nonDebitees: (mois.lignes || []).filter((l) => estTypeDebit(l) && !estDebitee(l)),
+  };
+}
+
+// ---------- Sauvegarde ----------
+
+/** Rappel de sauvegarde : aucune sauvegarde, plus de 30 jours, ou mois créé depuis. */
+export function rappelSauvegarde({ derniereSauvegarde, dernierMoisCreeLe, aDesDonnees }, maintenant) {
+  if (!aDesDonnees) return false;
+  if (!derniereSauvegarde) return true;
+  const ecart = new Date(maintenant) - new Date(derniereSauvegarde);
+  if (ecart > 30 * MS_JOUR) return true;
+  if (dernierMoisCreeLe && dernierMoisCreeLe > derniereSauvegarde) return true;
+  return false;
+}
