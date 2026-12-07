@@ -766,6 +766,25 @@ function ouvrirBilan(cle, titre) {
 
 // ---------- Réglages ----------
 
+function carteModele() {
+  const r = C.modeleRange(donnees.modele);
+  const nb = r.debits.length + r.enveloppes.length + r.echelonnes.length;
+  return `<a class="carte-modele" href="#modele">
+      <span class="carte-modele-tete">
+        <span class="carte-modele-icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8.5 8.5h7M8.5 12h7M8.5 15.5h4.5"/></svg></span>
+        <span class="carte-modele-texte"><strong>Modèle des mois</strong><small>La base copiée dans chaque nouveau mois</small></span>
+        <span class="chevron" aria-hidden="true"></span>
+      </span>
+      ${nb ? `<span class="carte-modele-chiffres">
+        <span><small>Débits</small><strong class="chiffres orange-texte">${fm(r.totalDebits)}</strong></span>
+        <span><small>Enveloppes</small><strong class="chiffres vert-texte">${fm(r.totalEnveloppes)}</strong></span>
+        <span><small>Total par mois</small><strong class="chiffres">${fm(r.totalDebits + r.totalEnveloppes)}</strong></span>
+      </span>
+      <span class="carte-modele-pied">${r.debits.length} débit${r.debits.length > 1 ? 's' : ''}, ${r.enveloppes.length} enveloppe${r.enveloppes.length > 1 ? 's' : ''}${r.echelonnes.length ? `, ${r.echelonnes.length} paiement${r.echelonnes.length > 1 ? 's' : ''} en plusieurs fois` : ''}</span>`
+    : '<span class="carte-modele-pied">Vide pour l\'instant : ajoutez vos dépenses qui reviennent chaque mois.</span>'}
+    </a>`;
+}
+
 let stockageProtege = null;
 function vueReglages() {
   const nbMvts = C.somme(donnees.mois, (m) => C.mouvementsDuMois(m).length);
@@ -773,8 +792,7 @@ function vueReglages() {
   return `<header class="titre-ecran"><h1>Réglages</h1></header>
     ${rappel ? `<div class="bandeau"><span>${donnees.derniereSauvegarde ? 'Votre dernière sauvegarde date d\'avant le dernier mois créé ou de plus de 30 jours.' : 'Aucune sauvegarde pour l\'instant.'}</span></div>` : ''}
     <h2 class="titre-section">Paramétrage</h2>
-    <div class="groupe"><a class="cellule" href="#modele"><span class="pastille frais" aria-hidden="true">M</span>
-      <span class="cellule-texte"><span>Modèle des mois</span><small>Les dépenses qui reviennent chaque mois</small></span><span class="chevron" aria-hidden="true"></span></a></div>
+    ${carteModele()}
     <h2 class="titre-section">Sauvegarde</h2>
     <div class="groupe">
       <div class="cellule"><span class="cellule-texte"><span>Dernière sauvegarde</span><small>${donnees.mois.length} mois, ${nbMvts} dépenses sur ce téléphone</small></span>

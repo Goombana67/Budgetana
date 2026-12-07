@@ -1,5 +1,8 @@
 # Journal des versions
 
+## v1.7.1 — 07/12/2026
+- Réglages : carte « Modèle des mois » mise en avant, avec ses totaux (plus de texte souligné).
+
 ## v1.7 — 07/12/2026
 - Nouvel onglet Projets : budgets à part (cadeaux, fête, vacances…) faits de postes à cocher ; à part par défaut, intégrables au choix en enveloppe ou mis de côté sur un ou plusieurs mois.
 - Le Modèle passe dans Réglages. Données au schéma 2 (ajout des projets, migration automatique).
