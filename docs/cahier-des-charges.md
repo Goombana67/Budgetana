@@ -1,5 +1,5 @@
 # Cahier des charges — Budget
-Version 1.3 — 07/12/2026
+Version 1.3.1 — 07/12/2026
 
 ## 1. Objectif
 Remplacer un tableau Google Sheets de suivi mensuel. À l'ouverture, l'utilisateur voit en un coup d'œil ce qui doit apparaître sur son compte bancaire et ce qui lui reste en loisirs (sur le mois et sur la semaine), pour comparer avec son appli bancaire. Quand les chiffres ne concordent pas, il consulte ses derniers mouvements et les prélèvements attendus pour trouver l'écart.
@@ -58,7 +58,7 @@ Cœur de l'appli : chaque règle de cette section est couverte par des tests.
 - Un dépassement de la dernière semaine s'affiche comme dépassement du mois.
 
 ## 6. Écrans
-- Accueil : en grand, le solde attendu, avec sa composition (frais restants + loisirs restants) ; les loisirs restants du mois et de la semaine en cours (avec le budget et le numéro de la semaine) ; le reste prévu ; une alerte « À vérifier » pour chaque débit unique dont le jour prévu est passé sans être marqué débité ; les 10 derniers mouvements ; un bouton « + » toujours accessible.
+- Accueil : en grand, le solde attendu, avec sa composition (frais restants + loisirs restants) ; les loisirs restants du mois et de la semaine en cours (avec le budget et le numéro de la semaine) ; le reste prévu ; une alerte « À vérifier » pour chaque débit unique dont le jour prévu est passé sans être marqué débité ; les 10 derniers mouvements ; un bouton « + » pour la saisie rapide, présent sur l'Accueil seulement (les autres écrans ont leurs propres boutons d'ajout).
 - Saisie rapide (« + ») : montant (clavier numérique) → destination (Loisirs par défaut, ou une ligne du mois) → date (aujourd'hui par défaut) → note facultative. Objectif : une dépense loisirs saisie en 3 gestes.
 - Frais du mois : en haut, les débits uniques pas encore débités, triés par jour, avec un bouton rond « Débité » ; puis les enveloppes (dépensé / prévu, restant, ajout de mouvement) ; tout en bas, les débits déjà passés. Toucher une ligne ouvre son détail : prévu / débité / restant, sous-postes, mouvements, modification. Sous-totaux par catégorie dépliables, puis paye, frais prévus, budget loisirs et reste prévu.
 - Loisirs : chaque semaine avec ses dates, son budget, son dépensé, son restant et ses mouvements.

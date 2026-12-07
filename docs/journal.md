@@ -1,5 +1,8 @@
 # Journal des versions
 
+## v1.3.1 — 07/12/2026
+- Le bouton « + » de saisie rapide n'apparaît plus que sur l'Accueil.
+
 ## v1.3 — 07/12/2026
 - Nouveau mois : aperçu en direct des frais prévus (dont paiements en plusieurs fois), des loisirs par semaine et du reste prévu, avec une barre de répartition de la paye.
 

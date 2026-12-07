@@ -126,7 +126,8 @@ function rendre() {
     accueil: vueAccueil, frais: vueFrais, loisirs: vueLoisirs,
     modele: vueModele, historique: vueHistorique, reglages: vueReglages,
   })[ecran]();
-  $('#bouton-plus').hidden = !D.moisEnCours(donnees);
+  // Le bouton « + » n'apparaît que sur l'Accueil.
+  $('#bouton-plus').hidden = !D.moisEnCours(donnees) || ecran !== 'accueil';
 }
 
 let majDisponible = null;
