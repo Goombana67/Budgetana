@@ -1,5 +1,10 @@
 # Journal des versions
 
+## v1.2 — 07/12/2026
+- Nouveau visuel (bleu marine et cobalt, listes façon iOS) ; Frais réorganisé : à débiter en haut par jour, enveloppes, puis déjà débité en bas ; détail d'une ligne au toucher.
+- Accueil : composition du solde attendu (frais restants + loisirs). Rappel de sauvegarde seulement dans Réglages.
+- Modèle : « Ajouter aussi au mois en cours » pour une nouvelle ligne.
+
 ## v1.1 — 07/12/2026
 - Explications dans le formulaire de ligne et dans le Modèle : différence entre débit unique, enveloppe, sous-postes et catégorie.
 - Création d'une catégorie directement depuis le formulaire d'une ligne (« + Nouvelle catégorie… »).

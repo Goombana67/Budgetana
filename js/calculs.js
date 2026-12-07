@@ -281,6 +281,7 @@ export function montantsMois(mois) {
     paye: mois.paye || 0,
     fraisPrevus,
     fraisDepenses,
+    fraisRestants: restantsLignes,
     loisirsBudget,
     loisirsDepenses,
     loisirsRestants,
@@ -308,6 +309,27 @@ export function regrouperParCategorie(mois) {
       depense: somme(g.lignes, depenseLigne),
       restant: somme(g.lignes, restantLigne),
     }));
+}
+
+/**
+ * Lignes du mois réparties pour l'écran Frais : débits à venir (triés par jour), enveloppes,
+ * puis débits déjà passés en bas. Totaux de chaque partie.
+ */
+export function sectionsFrais(mois) {
+  const lignes = [...(mois.lignes || [])].sort((a, b) => (a.ordre ?? 0) - (b.ordre ?? 0));
+  const parJour = (a, b) => (a.jour || 99) - (b.jour || 99) || (a.ordre ?? 0) - (b.ordre ?? 0);
+  const aDebiter = lignes.filter((l) => estTypeDebit(l) && !estDebitee(l)).sort(parJour);
+  const enveloppes = lignes.filter((l) => !estTypeDebit(l));
+  const debites = lignes.filter((l) => estTypeDebit(l) && estDebitee(l)).sort(parJour);
+  return {
+    aDebiter,
+    enveloppes,
+    debites,
+    totalADebiter: somme(aDebiter, restantLigne),
+    restantEnveloppes: somme(enveloppes, restantLigne),
+    totalDebite: somme(debites, depenseLigne),
+    ecartDebites: somme(debites, restantLigne),
+  };
 }
 
 /** Débits uniques dont le jour prévu est passé sans être marqués débités. */

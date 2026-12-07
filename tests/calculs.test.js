@@ -242,3 +242,17 @@ test('rappel de sauvegarde', () => {
     aDesDonnees: true, derniereSauvegarde: '2026-12-02T10:00:00.000Z', dernierMoisCreeLe: '2026-12-03T09:00:00.000Z',
   }, maintenant), true);
 });
+
+test('écran Frais : débits à venir triés par jour, débités en bas', () => {
+  const m = moisExemple();
+  m.lignes.push({ id: 'd', libelle: 'Box', type: 'debit', prevu: e(40), jour: 4, mouvements: [] });
+  const s = C.sectionsFrais(m);
+  assert.deepEqual(s.aDebiter.map((l) => l.libelle), ['Box', 'Loyer']);
+  assert.deepEqual(s.enveloppes.map((l) => l.libelle), ['Coiffeur']);
+  assert.deepEqual(s.debites.map((l) => l.libelle), ['Téléphone']);
+  assert.equal(s.totalADebiter, e(740));
+  assert.equal(s.restantEnveloppes, e(60));
+  assert.equal(s.ecartDebites, e(-5));
+  // Les trois parties redonnent les frais restants du solde attendu.
+  assert.equal(s.totalADebiter + s.restantEnveloppes + s.ecartDebites, C.montantsMois(m).fraisRestants);
+});
