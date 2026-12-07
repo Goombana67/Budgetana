@@ -68,6 +68,8 @@ p { margin: 6px 0; }
 small { font-size: 13px; color: var(--doux); }
 .chiffres, .montant { font-family: var(--chiffres); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .negatif { color: var(--rouge) !important; }
+.positif { color: var(--vert) !important; }
+.depense { color: var(--rouge); }
 .doux { color: var(--doux); }
 .petit { font-size: 13px; }
 .aide { font-size: 13px; color: var(--doux); margin-top: 6px; }
@@ -79,6 +81,7 @@ small { font-size: 13px; color: var(--doux); }
 .entete { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .entete .doux { font-size: 14px; }
 .titre-section { font-size: 15px; font-weight: 650; color: var(--doux); margin: 24px 4px 8px; display: flex; align-items: center; gap: 8px; }
+.titre-section .compte.alerte { background: var(--ambre-doux); color: var(--ambre); }
 .titre-section .compte { font-size: 12px; font-weight: 700; background: var(--trait); color: var(--doux); border-radius: 99px; padding: 1px 8px; }
 .alerte-texte { color: var(--ambre); }
 
@@ -86,8 +89,11 @@ small { font-size: 13px; color: var(--doux); }
 .hero { background: var(--hero); color: var(--sur-hero); border-radius: 22px; padding: 18px 20px 16px; margin-bottom: 12px; }
 .hero-libelle { margin: 0; font-size: 15px; color: var(--hero-doux); }
 .hero-montant { margin: 2px 0 6px; font-size: 46px; font-weight: 700; letter-spacing: -1px; line-height: 1.1; }
-.hero-calcul { margin: 0; font-size: 14px; color: var(--hero-doux); line-height: 1.5; }
-.hero-calcul a { color: var(--sur-hero); text-decoration: none; border-bottom: 1px solid rgba(255, 255, 255, .35); font-family: var(--chiffres); }
+.hero-detail { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; margin-top: 12px; border-top: 1px solid rgba(255, 255, 255, .14); padding-top: 10px; }
+.hero-detail a { display: flex; flex-direction: column; color: var(--sur-hero); text-decoration: none; }
+.hero-detail a + a { padding-left: 14px; border-left: 1px solid rgba(255, 255, 255, .14); }
+.hero-detail span { font-size: 13px; color: var(--hero-doux); }
+.hero-detail strong { font-size: 18px; font-weight: 650; }
 
 /* Tuiles loisirs */
 .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
@@ -96,6 +102,8 @@ small { font-size: 13px; color: var(--doux); }
 .tuile-montant { font-size: 26px; font-weight: 700; letter-spacing: -0.3px; }
 .tuile-sous { font-size: 13px; color: var(--doux); }
 .tuile .jauge { margin-top: 8px; }
+.tuile-titre small { font-size: 13px; }
+.tuile-pied { font-size: 12px; color: var(--doux); margin-top: 6px; }
 
 /* Jauges */
 .jauge { height: 6px; background: var(--trait); border-radius: 99px; overflow: hidden; }
@@ -132,6 +140,7 @@ button.lien { background: none; border: 0; padding: 0; min-height: 0; font: inhe
 .pastille { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--cobalt-doux); color: var(--cobalt); font-family: var(--chiffres); font-weight: 700; font-size: 15px; }
 .pastille.alerte { background: var(--ambre-doux); color: var(--ambre); }
 .pastille.fait { background: var(--vert-doux); color: var(--vert); }
+.pastille.frais { background: var(--trait); color: var(--encre); }
 .pastille.fait::after { content: ""; width: 12px; height: 7px; border: solid currentColor; border-width: 0 0 2.5px 2.5px; transform: translateY(-2px) rotate(-45deg); }
 .coche, .plus-petit { flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; margin-right: -6px; border-radius: 50%; background: none; display: grid; place-items: center; cursor: pointer; }
 .coche::before { content: ""; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--doux); opacity: .55; box-sizing: border-box; }
@@ -145,8 +154,14 @@ button.lien { background: none; border: 0; padding: 0; min-height: 0; font: inhe
 .recap strong { font-size: 17px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
 
 /* Loisirs */
-.semaine { background: var(--surface); border-radius: var(--rayon); padding: 14px 0 0; margin-bottom: 10px; overflow: hidden; }
-.semaine.courante { box-shadow: inset 0 0 0 2px var(--cobalt); }
+.semaine { background: var(--surface); border: 2px solid transparent; border-radius: var(--rayon); padding: 14px 0 0; margin-bottom: 10px; overflow: hidden; }
+.semaine.courante { border-color: var(--cobalt); }
+.semaine.a-venir { opacity: .72; }
+.semaine-report { margin: -2px 16px 8px; font-size: 13px; color: var(--ambre); }
+.resume-loisirs { background: var(--surface); border-radius: 22px; padding: 16px 18px; margin-bottom: 8px; }
+.resume-loisirs .hero-libelle { color: var(--doux); }
+.resume-montant { font-size: 38px; font-weight: 700; letter-spacing: -0.6px; margin: 0 0 10px; }
+.resume-loisirs .jauge { height: 8px; }
 .semaine-tete { display: flex; justify-content: space-between; gap: 10px; padding: 0 16px 10px; }
 .semaine-tete small { display: block; }
 .semaine-reste { text-align: right; display: flex; flex-direction: column; }

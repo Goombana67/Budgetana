@@ -107,6 +107,7 @@ test('report des dépassements : exemple du cahier des charges', () => {
   const r = C.budgetsSemaines(e(600), 4, [e(180), e(100), e(200), 0]);
   assert.deepEqual(r.map((s) => s.budget), [e(150), e(120), e(150), e(100)]);
   assert.deepEqual(r.map((s) => s.restant), [e(-30), e(20), e(-50), e(100)]);
+  assert.deepEqual(r.map((s) => s.report), [0, e(30), 0, e(50)]); // dépassement retiré de la semaine
 });
 
 test('report des dépassements : variante avec budget négatif', () => {

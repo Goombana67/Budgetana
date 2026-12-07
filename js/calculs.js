@@ -193,7 +193,7 @@ export function budgetsSemaines(budgetLoisirs, nb, depenses) {
     const budget = baseSemaine - report;
     const depense = depenses[i] || 0;
     const depassement = Math.max(0, depense - budget);
-    resultat.push({ base: baseSemaine, budget, depense, restant: budget - depense, depassement });
+    resultat.push({ base: baseSemaine, report, budget, depense, restant: budget - depense, depassement });
     report = depassement;
   }
   return resultat;

@@ -159,11 +159,15 @@ function enteteMois(mois, titreEcran) {
 }
 
 function ligneMouvement(m, { avecDestination = true } = {}) {
-  const titre = avecDestination ? m.destination : (m.note || 'Dépense');
-  const sous = C.formatDateLongue(m.date).slice(0, -5) + (avecDestination && m.note ? `, ${m.note}` : '');
+  // Titre : la note si elle existe, sinon la destination. Montant en rouge précédé de « − » (dépense).
+  const titre = m.note || (avecDestination ? m.destination : 'Dépense');
+  const sous = [avecDestination && m.note ? m.destination : '', C.formatDateLongue(m.date).slice(0, -5)].filter(Boolean).join(', ');
+  const loisirs = !m.ligneId;
+  const depense = m.montant >= 0;
   return `<button class="cellule" data-action="modifier-mouvement" data-id="${esc(m.id)}" data-ligne="${esc(m.ligneId || '')}">
+    ${avecDestination ? `<span class="pastille ${loisirs ? '' : 'frais'}" aria-hidden="true">${esc((m.destination || '?').charAt(0).toUpperCase())}</span>` : ''}
     <span class="cellule-texte"><span>${esc(titre)}</span><small>${esc(sous)}</small></span>
-    <span class="chiffres">${fm(m.montant)}</span></button>`;
+    <span class="chiffres ${depense ? 'depense' : 'positif'}">${depense ? '−' : '+'}${fm(Math.abs(m.montant))}</span></button>`;
 }
 
 // ---------- Accueil ----------
@@ -199,39 +203,46 @@ function vueAccueil() {
   const termine = auj >= p.fin;
 
   return `<header class="titre-ecran"><h1>${esc(C.libelleMois(mois.cle))}</h1>
-      <p>du ${C.formatDateCourte(p.debut)} au ${C.formatDateCourte(C.ajouterJours(p.fin, -1))}</p></header>
+      <p>Période de paye du ${C.formatDateCourte(p.debut)} au ${C.formatDateCourte(C.ajouterJours(p.fin, -1))}</p></header>
     ${termine ? `<div class="bandeau info"><span>La période est terminée.</span><button class="petit-bouton principal" data-action="nouveau-mois">Créer ${esc(C.libelleMois(D.cleProposee(donnees)))}</button></div>` : ''}
     <section class="hero">
-      <p class="hero-libelle">Solde attendu sur le compte</p>
+      <p class="hero-libelle">Votre compte devrait afficher</p>
       <p class="hero-montant chiffres" data-test="solde">${fm(t.soldeAttendu)}</p>
-      <p class="hero-calcul"><a href="#frais">${fm(t.fraisRestants)} de frais restants</a> + <a href="#loisirs">${fm(t.loisirsRestants)} de loisirs</a></p>
+      <div class="hero-detail">
+        <a href="#frais"><span>Frais pas encore payés</span><strong class="chiffres">${fm(t.fraisRestants)}</strong></a>
+        <a href="#loisirs"><span>Loisirs restants</span><strong class="chiffres">${fm(t.loisirsRestants)}</strong></a>
+      </div>
     </section>
     <div class="duo">
       <a class="tuile" href="#loisirs">
-        <span class="tuile-titre">${sem ? `Semaine ${sem.numero} sur ${l.semaines.length}` : 'Semaine'}</span>
+        <span class="tuile-titre">Cette semaine</span>
         <span class="tuile-montant chiffres${sem ? cls(sem.restant) : ''}" data-test="semaine">${sem ? fm(sem.restant) : '—'}</span>
-        <span class="tuile-sous">${sem ? `restant sur ${fm(sem.budget)}` : 'période terminée'}</span>
+        <span class="tuile-sous">${sem ? `restants sur ${fm(sem.budget)}` : 'période terminée'}</span>
         ${sem ? jauge(sem.depense, sem.budget) : ''}
+        ${sem ? `<span class="tuile-pied">semaine ${sem.numero} sur ${l.semaines.length}, jusqu'au ${C.formatDateLongue(sem.fin).slice(0, -5)}</span>` : ''}
       </a>
       <a class="tuile" href="#loisirs">
-        <span class="tuile-titre">Loisirs du mois</span>
+        <span class="tuile-titre">Ce mois-ci</span>
         <span class="tuile-montant chiffres${cls(t.loisirsRestants)}" data-test="loisirs-mois">${fm(t.loisirsRestants)}</span>
-        <span class="tuile-sous">restant sur ${fm(t.loisirsBudget)}</span>
+        <span class="tuile-sous">restants sur ${fm(t.loisirsBudget)}</span>
         ${jauge(t.loisirsDepenses, t.loisirsBudget)}
+        <span class="tuile-pied">${fm(t.loisirsDepenses)} dépensés</span>
       </a>
     </div>
-    <div class="groupe"><div class="cellule"><span class="cellule-texte">Reste prévu, mis de côté</span>
-      <strong class="chiffres${cls(t.restePrevu)}" data-test="reste-prevu">${fm(t.restePrevu)}</strong></div></div>
-    ${verif.length ? `<h2 class="titre-section alerte-texte">À vérifier</h2>
-      <div class="groupe">${verif.map((v) => `<div class="cellule">
+    <div class="groupe"><div class="cellule">
+      <span class="cellule-texte"><span>Reste prévu</span><small>à mettre de côté ce mois-ci</small></span>
+      <strong class="chiffres ${t.restePrevu >= 0 ? 'positif' : 'negatif'}" data-test="reste-prevu">${t.restePrevu > 0 ? '+' : ''}${fm(t.restePrevu)}</strong></div></div>
+    ${verif.length ? `<h2 class="titre-section alerte-texte">À vérifier <span class="compte alerte">${verif.length}</span></h2>
+      <p class="aide marge">Ces débits auraient déjà dû passer. Touchez le rond s'ils sont sur votre compte.</p>
+      <div class="groupe" style="margin-top:8px">${verif.map((v) => `<div class="cellule">
         <span class="pastille alerte">${Number(v.date.slice(8))}</span>
-        <span class="cellule-texte"><span>${esc(v.ligne.libelle)}</span><small>prévu le ${C.formatDateCourte(v.date)}</small></span>
+        <span class="cellule-texte"><span>${esc(v.ligne.libelle)}</span><small>prévu le ${C.formatDateLongue(v.date).slice(0, -5)}</small></span>
         <span class="chiffres">${fm(v.ligne.prevu)}</span>
         <button class="coche" data-action="debite" data-ligne="${esc(v.ligne.id)}" aria-label="Marquer ${esc(v.ligne.libelle)} comme débité"></button></div>`).join('')}</div>` : ''}
-    <h2 class="titre-section">Derniers mouvements</h2>
+    <h2 class="titre-section">Dernières dépenses</h2>
     <div class="groupe">${derniers.length
     ? derniers.map((m) => ligneMouvement(m)).join('')
-    : '<p class="vide">Aucun mouvement. Touchez « + » pour saisir une dépense.</p>'}</div>`;
+    : '<p class="vide">Aucune dépense pour l\'instant. Touchez « + » pour en saisir une.</p>'}</div>`;
 }
 
 // ---------- Frais du mois ----------
@@ -363,27 +374,32 @@ function vueLoisirs() {
   const l = C.etatLoisirs(mois, D.payeDateSuivant(donnees, mois.cle), auj);
   const enCours = D.moisEnCours(donnees);
   const estCourant = enCours && enCours.cle === mois.cle;
+  const termine = auj >= l.periode.fin;
   return `${enteteMois(mois, 'Loisirs')}
-    <div class="recap">
-      <div><span>Budget</span><strong class="chiffres">${fm(t.loisirsBudget)}</strong></div>
-      <div><span>Dépensé</span><strong class="chiffres">${fm(t.loisirsDepenses)}</strong></div>
-      <div><span>Restant</span><strong class="chiffres${cls(t.loisirsRestants)}">${fm(t.loisirsRestants)}</strong></div>
-    </div>
-    ${l.depassementMois > 0 ? `<div class="bandeau"><span>Dépassement du mois</span><strong class="chiffres">${fm(l.depassementMois)}</strong></div>` : ''}
-    <p class="aide marge">${l.semaines.length} semaines${mois.nbSemaines ? ' (nombre choisi à la main)' : ''}, ${fm(l.semaines[0].base)} par semaine. Un dépassement est retiré de la semaine suivante ; ce qui n'est pas dépensé reste dans le mois.</p>
+    <section class="resume-loisirs">
+      <p class="hero-libelle">Il vous reste ce mois-ci</p>
+      <p class="resume-montant chiffres${cls(t.loisirsRestants)}">${fm(t.loisirsRestants)}</p>
+      ${jauge(t.loisirsDepenses, t.loisirsBudget)}
+      <div class="rangee petit doux" style="margin-top:8px"><span>${fm(t.loisirsDepenses)} dépensés</span><span>budget ${fm(t.loisirsBudget)}</span></div>
+      ${l.depassementMois > 0 ? `<p class="aide negatif">Dépassement du mois : ${fm(l.depassementMois)}</p>` : ''}
+    </section>
+    <p class="aide marge">${l.semaines.length} semaines de ${fm(l.semaines[0].base)}. Si vous dépassez une semaine, le dépassement est retiré de la suivante ; ce que vous ne dépensez pas reste dans le mois.</p>
     ${l.semaines.map((s, i) => {
     const courante = estCourant && i === l.indexCourant;
-    return `<section class="semaine${courante ? ' courante' : ''}" data-test-semaine="${s.numero}">
+    const passee = termine || (l.indexCourant !== null && i < l.indexCourant) || !estCourant;
+    const aVenir = estCourant && !termine && l.indexCourant !== null && i > l.indexCourant;
+    const etat = courante ? '<span class="badge">en cours</span>' : (aVenir ? '<span class="badge gris">à venir</span>' : '');
+    return `<section class="semaine${courante ? ' courante' : ''}${aVenir ? ' a-venir' : ''}" data-test-semaine="${s.numero}">
       <div class="semaine-tete">
-        <div><h3>Semaine ${s.numero}${courante ? ' <span class="badge">en cours</span>' : ''}</h3>
+        <div><h3>Semaine ${s.numero} ${etat}</h3>
           <small>${C.formatDateLongue(s.debut).slice(0, -5)} au ${C.formatDateLongue(s.fin).slice(0, -5)}</small></div>
-        <div class="semaine-reste"><strong class="chiffres${cls(s.restant)}">${fm(s.restant)}</strong><small>restant</small></div>
+        <div class="semaine-reste"><strong class="chiffres${cls(s.restant)}">${fm(s.restant)}</strong><small>${s.restant < 0 ? 'dépassé' : (passee && !courante ? 'non dépensé' : 'à dépenser')}</small></div>
       </div>
-      <div class="semaine-chiffres"><span>Budget <strong class="chiffres${cls(s.budget)}">${fm(s.budget)}</strong></span><span>Dépensé <strong class="chiffres">${fm(s.depense)}</strong></span>
-      </div>
+      <div class="semaine-chiffres"><span>Budget <strong class="chiffres${cls(s.budget)}">${fm(s.budget)}</strong></span><span>Dépensé <strong class="chiffres">${fm(s.depense)}</strong></span></div>
+      ${s.report > 0 ? `<p class="semaine-report">${fm(s.base)} − ${fm(s.report)} dépassés la semaine ${s.numero - 1}</p>` : ''}
       ${jauge(s.depense, s.budget)}
-      <div class="groupe">${s.mouvements.map((m) => ligneMouvement({ ...m, ligneId: '' }, { avecDestination: false })).join('')}
-        <button class="cellule lien-action" data-action="saisie" data-date="${auj >= s.debut && auj <= s.fin ? auj : s.debut}">+ Dépense cette semaine</button></div>
+      <div class="groupe">${s.mouvements.map((m) => ligneMouvement({ ...m, ligneId: '', destination: 'Loisirs' }, { avecDestination: false })).join('')}
+        <button class="cellule lien-action" data-action="saisie" data-date="${auj >= s.debut && auj <= s.fin ? auj : s.debut}">+ Ajouter une dépense</button></div>
     </section>`;
   }).join('')}`;
 }
@@ -566,7 +582,7 @@ function ouvrirMouvement(id, ligneId) {
   const mois = moisAffiche();
   const r = chercherMouvement(mois, id, ligneId);
   if (!r || !r.m) return;
-  const form = feuille(`Mouvement · ${r.dest}`, `
+  const form = feuille(`Dépense · ${r.dest}`, `
     <label for="m-montant">Montant (€)</label>
     <input id="m-montant" name="montant" class="grand" inputmode="decimal" autocomplete="off" value="${esc(C.montantPourSaisie(r.m.montant))}">
     <div class="deux"><div><label for="m-date">Date</label><input id="m-date" name="date" type="date" value="${esc(r.m.date)}"></div>
@@ -576,16 +592,16 @@ function ouvrirMouvement(id, ligneId) {
       if (montantC === null) return erreurFeuille(f, 'Montant invalide (ex. 12,50).');
       if (!f.date.value) return erreurFeuille(f, 'Indiquez une date.');
       modifier(() => { Object.assign(r.m, { montant: montantC, date: f.date.value, note: f.note.value.trim() }); });
-      toast('Mouvement modifié');
+      toast('Dépense modifiée');
       return true;
     },
-    extra: '<div class="boutons"><button type="button" class="danger" data-supprimer>Supprimer ce mouvement</button></div>',
+    extra: '<div class="boutons"><button type="button" class="danger" data-supprimer>Supprimer cette dépense</button></div>',
   });
   form.querySelector('[data-supprimer]').addEventListener('click', async () => {
     fermerFeuilles();
-    if (!await confirmer(`Supprimer ce mouvement de ${fm(r.m.montant)} ?`)) return;
+    if (!await confirmer(`Supprimer cette dépense de ${fm(r.m.montant)} ?`)) return;
     modifier(() => { r.liste.splice(r.liste.indexOf(r.m), 1); });
-    toast('Mouvement supprimé');
+    toast('Dépense supprimée');
   });
 }
 

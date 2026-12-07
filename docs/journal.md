@@ -1,5 +1,9 @@
 # Journal des versions
 
+## v1.4 — 07/12/2026
+- Accueil plus lisible : « Votre compte devrait afficher » avec frais pas encore payés et loisirs restants, tuiles semaine et mois, reste prévu en vert (+), dépenses en rouge (−).
+- Loisirs : résumé du mois, semaine en cours entièrement encadrée, semaines à venir atténuées, report de dépassement expliqué.
+
 ## v1.3.1 — 07/12/2026
 - Le bouton « + » de saisie rapide n'apparaît plus que sur l'Accueil.
 
