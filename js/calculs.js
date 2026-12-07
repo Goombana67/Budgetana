@@ -388,6 +388,25 @@ export function etatLoisirs(mois, payeDateSuivant, aujourdhui) {
   };
 }
 
+// ---------- Modèle ----------
+
+/** Lignes du modèle rangées pour l'affichage : débits, enveloppes, paiements échelonnés, chacun du plus gros au plus petit montant. */
+export function modeleRange(modele) {
+  const parMontant = (a, b) => (b.prevu || 0) - (a.prevu || 0) || String(a.libelle).localeCompare(String(b.libelle), 'fr');
+  const lignes = modele.lignes || [];
+  const debits = lignes.filter((l) => l.type === 'debit').sort(parMontant);
+  const enveloppes = lignes.filter((l) => l.type === 'enveloppe').sort(parMontant);
+  const echelonnes = lignes.filter((l) => l.type === 'echelonne').sort(parMontant);
+  return {
+    debits,
+    enveloppes,
+    echelonnes,
+    totalDebits: somme(debits, (l) => l.prevu),
+    totalEnveloppes: somme(enveloppes, (l) => l.prevu),
+    totalEchelonnes: somme(echelonnes, (l) => l.prevu),
+  };
+}
+
 // ---------- Aperçu d'un nouveau mois ----------
 
 /**

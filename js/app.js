@@ -69,11 +69,11 @@ function fermerFeuilles() {
   $('#feuilles').innerHTML = '';
 }
 /** Ouvre une feuille. html : contenu du formulaire. onValider(form) renvoie false pour garder la feuille ouverte. */
-function feuille(titre, html, { onValider = null, texteValider = 'Enregistrer', extra = '' } = {}) {
+function feuille(titre, html, { onValider = null, texteValider = 'Enregistrer', extra = '', sousTitre = '' } = {}) {
   const fond = document.createElement('div');
   fond.className = 'fond-feuille';
   fond.innerHTML = `<form class="feuille" novalidate>
-      <h2>${esc(titre)}</h2>
+      <h2>${esc(titre)}</h2>${sousTitre ? `<p class="sous-titre">${esc(sousTitre)}</p>` : ''}
       ${html}
       <p class="erreur" data-erreur></p>
       <div class="boutons">
@@ -296,7 +296,7 @@ function vueFrais() {
     const rest = C.restantLigne(l);
     const dates = [...l.mouvements].map((m) => m.date).sort();
     return `<div class="cellule passe" data-test-ligne="${esc(l.libelle)}">
-      <span class="pastille fait" aria-hidden="true"></span>
+      <span class="pastille gris" aria-hidden="true">${l.jour || '·'}</span>
       <button class="cellule-texte lien" data-action="detail-ligne" data-ligne="${esc(l.id)}"><span>${esc(l.libelle)}</span>
         <small>débité le ${C.formatDateCourte(dates[dates.length - 1])}${rest !== 0 ? `, ${rest < 0 ? 'dépassement' : 'reste'} ${fm(Math.abs(rest))}` : ''}</small></button>
       ${montantMoins(dep)}
@@ -417,15 +417,13 @@ function boutonsOrdre(action, attr, id, i, n) {
 
 function vueModele() {
   const m = donnees.modele;
-  const lignes = [...m.lignes].sort((a, b) => (a.ordre ?? 0) - (b.ordre ?? 0));
-  const permanentes = lignes.filter((l) => l.type !== 'echelonne');
-  const echelonnes = lignes.filter((l) => l.type === 'echelonne');
+  const r = C.modeleRange(m);
   const reference = (D.moisEnCours(donnees) || { cle: D.cleProposee(donnees) }).cle;
-  const total = C.somme(permanentes, (l) => l.prevu);
+  const total = r.totalDebits + r.totalEnveloppes;
   const ligneModele = (l, liste, i) => {
     const cat = categorieNom(m.categories, l.categorieId);
     let pastille = l.jour ? String(l.jour) : esc(l.libelle.charAt(0).toUpperCase());
-    let info = [l.type === 'enveloppe' ? 'Enveloppe' : (l.jour ? `Débit le ${l.jour}` : 'Débit sans date'), cat ? esc(cat) : '',
+    let info = [l.type === 'enveloppe' ? (cat ? '' : 'sans catégorie') : (l.jour ? `le ${l.jour}` : 'sans date'), cat ? esc(cat) : '',
       l.sousPostes && l.sousPostes.length ? `${l.sousPostes.length} sous-postes` : ''].filter(Boolean).join(', ');
     let badgeEtat = '';
     if (l.type === 'echelonne') {
@@ -436,13 +434,13 @@ function vueModele() {
       badgeEtat = et === 'en-cours' ? '' : `<span class="badge gris">${et === 'a-venir' ? 'à venir' : 'terminé'}</span>`;
     }
     return `<div class="cellule${l.type === 'echelonne' && badgeEtat ? ' passe' : ''}">
-      <span class="pastille ${l.type === 'enveloppe' ? 'vert' : ''}${pastille.length > 2 ? ' etroite' : ''}">${pastille}</span>
+      <span class="pastille ${l.type === 'enveloppe' ? 'vert' : (l.type === 'echelonne' ? 'cobalt' : 'orange')}${pastille.length > 2 ? ' etroite' : ''}">${pastille}</span>
       <button class="cellule-texte lien" data-action="modifier-ligne-modele" data-ligne="${esc(l.id)}"><span>${esc(l.libelle)} ${badgeEtat}</span><small>${info}</small></button>
       <span class="chiffres">${fm(l.prevu)}</span>
-      ${etat.reordonner ? boutonsOrdre('deplacer-ligne', 'data-ligne', l.id, i, liste.length) : '<span class="chevron" aria-hidden="true"></span>'}</div>`;
+      <span class="chevron" aria-hidden="true"></span></div>`;
   };
   return `<header class="titre-ecran"><h1>Modèle</h1>
-      <p>La base de chaque nouveau mois, soit <strong class="chiffres">${fm(total)}</strong> de frais permanents</p></header>
+      <p>La base de chaque nouveau mois : <strong class="chiffres">${fm(total)}</strong> de frais permanents</p></header>
     <details class="groupe pad" ${m.lignes.length ? '' : 'open'}><summary>Comment remplir le modèle ?</summary>
       <p><strong>Une ligne = un mouvement sur votre relevé bancaire.</strong></p>
       <ul class="etapes">
@@ -452,13 +450,16 @@ function vueModele() {
         <li><strong>Catégorie</strong> : un simple rangement avec sous-total. Deux prélèvements Free à des jours différents = deux lignes, rangées dans la catégorie « Free ».</li>
       </ul>
       <p class="aide">Modifier le modèle ne change pas les mois déjà créés.</p></details>
-    <h2 class="titre-section">Lignes permanentes <span class="compte">${permanentes.length}</span>
-      <button class="lien-titre" data-action="reordonner">${etat.reordonner ? 'Terminé' : 'Réordonner'}</button></h2>
-    <div class="groupe">${permanentes.map((l, i) => ligneModele(l, permanentes, i)).join('')}
-      <button class="cellule lien-action" data-action="ajouter-ligne-modele">+ Ajouter une ligne</button></div>
-    <h2 class="titre-section">Paiements en plusieurs fois <span class="compte">${echelonnes.length}</span></h2>
-    <div class="groupe">${echelonnes.map((l, i) => ligneModele(l, echelonnes, i)).join('')}
+    <h2 class="titre-section orange-texte">Débits <span class="compte orange">${r.debits.length}</span><span class="total-section chiffres">${fm(r.totalDebits)}</span></h2>
+    <div class="groupe">${r.debits.map((l, i) => ligneModele(l, r.debits, i)).join('')}
+      <button class="cellule lien-action" data-action="ajouter-ligne-modele" data-type="debit">+ Ajouter un débit</button></div>
+    <h2 class="titre-section vert-texte">Enveloppes <span class="compte vert">${r.enveloppes.length}</span><span class="total-section chiffres">${fm(r.totalEnveloppes)}</span></h2>
+    <div class="groupe">${r.enveloppes.map((l, i) => ligneModele(l, r.enveloppes, i)).join('')}
+      <button class="cellule lien-action" data-action="ajouter-ligne-modele" data-type="enveloppe">+ Ajouter une enveloppe</button></div>
+    <h2 class="titre-section">Paiements en plusieurs fois <span class="compte">${r.echelonnes.length}</span><span class="total-section chiffres">${fm(r.totalEchelonnes)}</span></h2>
+    <div class="groupe">${r.echelonnes.map((l, i) => ligneModele(l, r.echelonnes, i)).join('')}
       <button class="cellule lien-action" data-action="ajouter-ligne-modele" data-type="echelonne">+ Ajouter un paiement en plusieurs fois</button></div>
+    <p class="aide marge">Chaque liste est classée du plus gros au plus petit montant.</p>
     <h2 class="titre-section">Catégories <span class="compte">${m.categories.length}</span>
       ${m.categories.length > 1 ? `<button class="lien-titre" data-action="reordonner">${etat.reordonner ? 'Terminé' : 'Réordonner'}</button>` : ''}</h2>
     <div class="groupe">${m.categories.map((c, i) => {
@@ -580,7 +581,7 @@ function optionsDestination(mois, choix = '') {
 function ouvrirSaisie({ ligneId = '', date = null, montant = null } = {}) {
   const mois = moisAffiche();
   if (!mois) return;
-  const form = feuille(`Nouvelle dépense · ${C.libelleMois(mois.cle)}`, `
+  const form = feuille('Nouvelle dépense', `
     <label for="s-montant">Montant (€)</label>
     <input id="s-montant" name="montant" class="grand" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${montant !== null ? esc(C.montantPourSaisie(montant)) : ''}">
     <label for="s-dest">Destination</label>
@@ -588,6 +589,7 @@ function ouvrirSaisie({ ligneId = '', date = null, montant = null } = {}) {
     <div class="deux"><div><label for="s-date">Date</label><input id="s-date" name="date" type="date" value="${esc(date || aujourdhui())}"></div>
     <div><label for="s-note">Note</label><input id="s-note" name="note" autocomplete="off" placeholder="facultatif"></div></div>`, {
     texteValider: 'Ajouter',
+    sousTitre: C.libelleMois(mois.cle),
     onValider: (f) => {
       const montantC = C.parseMontant(f.montant.value);
       if (montantC === null || montantC === 0) return erreurFeuille(f, 'Indiquez un montant (ex. 12,50).');
@@ -618,11 +620,12 @@ function ouvrirMouvement(id, ligneId) {
   const mois = moisAffiche();
   const r = chercherMouvement(mois, id, ligneId);
   if (!r || !r.m) return;
-  const form = feuille(`Dépense · ${r.dest}`, `
+  const form = feuille('Modifier la dépense', `
     <label for="m-montant">Montant (€)</label>
     <input id="m-montant" name="montant" class="grand" inputmode="decimal" autocomplete="off" value="${esc(C.montantPourSaisie(r.m.montant))}">
     <div class="deux"><div><label for="m-date">Date</label><input id="m-date" name="date" type="date" value="${esc(r.m.date)}"></div>
     <div><label for="m-note">Note</label><input id="m-note" name="note" autocomplete="off" value="${esc(r.m.note)}"></div></div>`, {
+    sousTitre: r.dest,
     onValider: (f) => {
       const montantC = C.parseMontant(f.montant.value);
       if (montantC === null) return erreurFeuille(f, 'Montant invalide (ex. 12,50).');
@@ -684,13 +687,13 @@ function formulaireLigne(l, { contexte, categories }) {
       ${categories.map((c) => `<option value="${esc(c.id)}" ${c.id === l.categorieId ? 'selected' : ''}>${esc(c.nom)}</option>`).join('')}
       <option value="${NOUVELLE_CATEGORIE}">+ Nouvelle catégorie…</option></select>
     <input name="nouvelleCategorie" autocomplete="off" placeholder="Nom de la nouvelle catégorie" hidden style="margin-top:6px">
-    <p class="aide">Simple rangement pour l'affichage, avec un sous-total ; ne change aucun calcul. Ex. une catégorie « Free » qui regroupe Free Internet et Free Téléphone.</p>
+    <p class="aide">Simple rangement avec sous-total (ex. « Free » pour Free Internet et Free Téléphone).</p>
     ${contexte === 'modele' && type === 'echelonne' ? `<div class="deux">
       <div><label for="l-nb">Nombre d'échéances</label><input id="l-nb" name="nbEcheances" inputmode="numeric" pattern="[0-9]*" value="${l.nbEcheances || ''}" placeholder="ex. 3"></div>
       <div><label for="l-depart">Premier mois</label><input id="l-depart" name="moisDepart" type="month" value="${esc(l.moisDepart || '')}"></div></div>` : ''}
     <div data-zone-sous-postes ${type === 'debit' ? '' : 'hidden'}>
-      <label>Ce débit paie plusieurs choses ? Sous-postes (facultatif)</label>
-      <p class="aide">Pour <strong>un seul</strong> mouvement sur votre compte qui regroupe plusieurs dépenses. Ex. le virement vers le compte joint = courses + électricité + assurance. Le montant prévu devient leur somme.<br>Si les montants partent à des jours différents, créez plutôt une ligne par débit (et rangez-les dans une même catégorie).</p>
+      <label>Sous-postes (facultatif)</label>
+      <p class="aide">Pour <strong>un seul</strong> débit qui paie plusieurs choses (ex. virement compte joint = courses + électricité + assurance). Le montant prévu devient leur somme. Des jours différents = des lignes séparées.</p>
       <div data-sous-postes>${sousPostes.map((s) => htmlSousPoste(s)).join('')}</div>
       <button type="button" class="petit-bouton" data-ajout-sous-poste style="margin-top:6px">+ Ajouter un sous-poste</button>
     </div>
@@ -831,8 +834,9 @@ function ouvrirLigneMois(id) {
   const mois = moisAffiche();
   const existante = id ? trouverLigne(mois, id) : null;
   const l = existante || { type: 'debit' };
-  const form = feuille(existante ? `Modifier · ${C.libelleMois(mois.cle)}` : `Ligne pour ${C.libelleMois(mois.cle)} seulement`,
+  const form = feuille(existante ? 'Modifier la ligne' : 'Nouvelle ligne',
     formulaireLigne(l, { contexte: 'mois', categories: mois.categories }), {
+      sousTitre: existante ? C.libelleMois(mois.cle) : `Pour ${C.libelleMois(mois.cle)} seulement`,
       onValider: (f) => {
         const r = lireFormulaireLigne(f, 'mois');
         if (r.erreur) return erreurFeuille(f, r.erreur);
@@ -1006,13 +1010,14 @@ function ouvrirParametresMois() {
   const mois = moisAffiche();
   const p = D.periodeDe(donnees, mois);
   const l = C.etatLoisirs(mois, D.payeDateSuivant(donnees, mois.cle), aujourdhui());
-  const form = feuille(`Paramètres · ${C.libelleMois(mois.cle)}`, `
+  const form = feuille('Paye, loisirs et dates', `
     <div class="deux"><div><label for="p-paye">Paye (€)</label><input id="p-paye" name="paye" inputmode="decimal" value="${esc(C.montantPourSaisie(mois.paye))}"></div>
     <div><label for="p-loisirs">Budget loisirs (€)</label><input id="p-loisirs" name="loisirs" inputmode="decimal" value="${esc(C.montantPourSaisie(mois.loisirsBudget))}"></div></div>
     <label for="p-date">Jour de paye</label><input id="p-date" name="payeDate" type="date" value="${esc(p.debut)}">
     <p class="aide">Par défaut : ${C.formatDateLongue(C.jourDePayeParDefaut(mois.cle))}. À changer pour un jour férié, par exemple.</p>
     <label for="p-sem">Nombre de semaines</label><input id="p-sem" name="nbSemaines" inputmode="numeric" pattern="[0-9]*" value="${mois.nbSemaines || ''}" placeholder="automatique : ${l.nbAuto}">
     <p class="aide">Laisser vide pour le calcul automatique (nombre de samedis : ${l.nbAuto}). Maximum possible : ${l.nbMax}.</p>`, {
+    sousTitre: C.libelleMois(mois.cle),
     onValider: (f) => {
       const paye = C.parseMontant(f.paye.value);
       const loisirs = C.parseMontant(f.loisirs.value);

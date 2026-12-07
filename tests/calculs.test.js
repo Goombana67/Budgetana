@@ -276,3 +276,18 @@ test('aperçu d\'un nouveau mois : frais, échéances, reste prévu, loisirs par
   assert.equal(fev.echeances.length, 0);
   assert.equal(fev.restePrevu, e(1000 - 900 - 500)); // négatif : à corriger avant de créer
 });
+
+test('modèle rangé : débits puis enveloppes, du plus gros au plus petit montant', () => {
+  const r = C.modeleRange({ lignes: [
+    { libelle: 'A', type: 'debit', prevu: e(10) },
+    { libelle: 'B', type: 'enveloppe', prevu: e(80) },
+    { libelle: 'C', type: 'debit', prevu: e(700) },
+    { libelle: 'D', type: 'enveloppe', prevu: e(200) },
+    { libelle: 'E', type: 'echelonne', prevu: e(150) },
+  ] });
+  assert.deepEqual(r.debits.map((l) => l.libelle), ['C', 'A']);
+  assert.deepEqual(r.enveloppes.map((l) => l.libelle), ['D', 'B']);
+  assert.equal(r.totalDebits, e(710));
+  assert.equal(r.totalEnveloppes, e(280));
+  assert.equal(r.totalEchelonnes, e(150));
+});

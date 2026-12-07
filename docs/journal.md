@@ -1,5 +1,10 @@
 # Journal des versions
 
+## v1.6 — 07/12/2026
+- Frais : « Déjà débité » plus lisible (pastille grise, montant rouge) et montants du récapitulatif jamais coupés.
+- Modèle : Débits, Enveloppes et Paiements en plusieurs fois, chacun trié du plus gros au plus petit montant, avec total.
+- Fenêtres : titres courts avec sous-titre, aides du formulaire de ligne raccourcies.
+
 ## v1.5 — 07/12/2026
 - Frais en couleurs : à débiter en orange, enveloppes en vert (rouge à 0), déjà débité en rouge avec « − ». « Frais restants » sur l'Accueil.
 - Modèle, Mois, bilan et Réglages redessinés en listes ; mode « Réordonner » dans le Modèle.
