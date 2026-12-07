@@ -332,3 +332,31 @@ input[type="date"], input[type="month"] { -webkit-appearance: none; appearance: 
 
 .pastille.cobalt { background: var(--cobalt-doux); color: var(--cobalt); }
 .total-section { margin-left: auto; font-size: 15px; font-weight: 650; color: var(--encre); }
+
+/* Retour */
+.retour { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; color: var(--cobalt); font-weight: 600; text-decoration: none; margin: 0 0 2px -2px; }
+.retour::before { content: ""; width: 9px; height: 9px; border: solid currentColor; border-width: 0 0 2px 2px; transform: rotate(45deg); }
+
+/* Projets */
+.compte.cobalt, .titre-section .compte.cobalt { background: var(--cobalt-doux); color: var(--cobalt); }
+.carte-projet { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 100%; text-align: left;
+  background: var(--surface); color: var(--encre); border-radius: var(--rayon); padding: 14px 16px; margin-bottom: 10px; font-weight: 400; min-height: 0; }
+.carte-projet-tete { display: flex; justify-content: space-between; align-items: center; }
+.carte-projet-nom { font-family: var(--chiffres); font-size: 19px; font-weight: 700; }
+.carte-projet-mode { font-size: 13px; color: var(--doux); }
+.carte-projet-mode.integre { color: var(--cobalt); font-weight: 600; }
+.carte-projet-chiffres { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 2px; }
+.carte-projet-chiffres > span { display: flex; flex-direction: column; min-width: 0; }
+.carte-projet-chiffres strong { font-size: clamp(14px, 4vw, 17px); font-weight: 700; }
+.carte-projet-pied { font-size: 12px; color: var(--doux); }
+.ajout-poste { display: grid; grid-template-columns: 1fr 96px 44px; gap: 8px; align-items: center; padding: 8px 10px 8px 16px; border-top: 1px solid var(--trait); }
+.ajout-poste input { min-height: 42px; font-size: 16px; padding: 8px 10px; }
+.coche.cochee::before { background: var(--vert); border-color: var(--vert); opacity: 1; }
+.coche.cochee::after { content: ""; position: absolute; width: 10px; height: 6px; border: solid #fff; border-width: 0 0 2.5px 2.5px; transform: translateY(-1px) rotate(-45deg); }
+.coche { position: relative; }
+.puces { display: flex; flex-wrap: wrap; gap: 8px; }
+.puce { margin: 0; }
+.puce input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.puce span { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 99px; background: var(--surface); border: 1px solid var(--trait); color: var(--encre); font-size: 15px; font-weight: 500; }
+.puce input:checked + span { background: var(--cobalt); border-color: var(--cobalt); color: var(--sur-cobalt); font-weight: 600; }
+.puce input:focus-visible + span { outline: 2px solid var(--cobalt); outline-offset: 2px; }

@@ -85,3 +85,22 @@ test('la version du service worker suit celle de l\'appli', () => {
   const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   assert.match(sw, new RegExp(`const VERSION = '${VERSION.replace(/\./g, '\\.')}'`));
 });
+
+test('migration vers le schéma 2 : projets vides, rien d\'autre ne change', () => {
+  const v1 = { schema: 1, modele: { categories: [], lignes: [] }, mois: [{ cle: '2026-12', paye: 5, lignes: [], loisirs: [] }], derniereSauvegarde: null };
+  const m = D.migrer(v1);
+  assert.equal(m.schema, 2);
+  assert.deepEqual(m.projets, []);
+  assert.equal(m.mois[0].paye, 5);
+});
+
+test('les projets du mois utilisent les jours de paye saisis à la main', () => {
+  let d = D.creerMois(D.donneesVides(), { cle: '2026-12', paye: 1, loisirsBudget: 1 }).donnees;
+  d = D.creerMois(d, { cle: '2027-01', paye: 1, loisirsBudget: 1 }).donnees;
+  d.mois[1].payeDate = '2026-12-30';
+  d.projets.push({ id: 'p', nom: 'Fête', mode: 'enveloppe', mois: ['2026-12', '2027-01'],
+    postes: [{ id: 'a', libelle: 'Salle', prevu: 1000, paiement: { montant: 1000, date: '2026-12-30' } }] });
+  // Le 30/12 appartient à Janvier (paye avancée au 30/12).
+  assert.equal(D.projetsDuMois(d, '2027-01')[0].depense, 1000);
+  assert.equal(D.projetsDuMois(d, '2026-12')[0].depense, 0);
+});

@@ -291,3 +291,96 @@ test('modèle rangé : débits puis enveloppes, du plus gros au plus petit monta
   assert.equal(r.totalEnveloppes, e(280));
   assert.equal(r.totalEchelonnes, e(150));
 });
+
+// ---------- Projets (budgets à part) ----------
+
+function projetNoel(mode, mois) {
+  return {
+    id: 'p1', nom: 'Cadeaux de Noël', mode, mois,
+    postes: [
+      { id: 'a', libelle: 'Mathieu', prevu: e(50), paiement: null },
+      { id: 'b', libelle: 'Florian', prevu: e(50), paiement: null },
+      { id: 'c', libelle: 'Manon', prevu: e(50), paiement: null },
+      { id: 'd', libelle: 'Noélie', prevu: e(50), paiement: null },
+    ],
+  };
+}
+
+test('projet : total, payé, restant', () => {
+  const p = projetNoel('apart', []);
+  p.postes[0].paiement = { montant: e(47), date: '2026-12-05' };
+  assert.deepEqual(C.etatProjet(p), { total: e(200), paye: e(47), restant: e(153), nbPostes: 4, nbPayes: 1 });
+});
+
+test('projet à part : ne touche à aucun calcul du mois', () => {
+  const p = projetNoel('apart', ['2026-12']);
+  assert.deepEqual(C.projetsDuMois([p], '2026-12'), []);
+  const p2 = projetNoel('enveloppe', []);
+  assert.deepEqual(C.projetsDuMois([p2], '2026-12'), []);
+  const m = moisExemple();
+  assert.deepEqual(C.montantsMois(m, C.projetsDuMois([p, p2], '2026-12')), C.montantsMois(m));
+});
+
+test('projet en enveloppe sur un mois : frais, reste prévu et solde attendu', () => {
+  const p = projetNoel('enveloppe', ['2026-12']);
+  p.postes[0].paiement = { montant: e(50), date: '2026-12-05' };
+  const extras = C.projetsDuMois([p], '2026-12');
+  assert.deepEqual(extras.map((x) => [x.part, x.depense, x.restant]), [[e(200), e(50), e(150)]]);
+  const sans = C.montantsMois(moisExemple());
+  const avec = C.montantsMois(moisExemple(), extras);
+  assert.equal(avec.fraisPrevus, sans.fraisPrevus + e(200));
+  assert.equal(avec.restePrevu, sans.restePrevu - e(200));
+  assert.equal(avec.soldeAttendu, sans.soldeAttendu + e(150));
+  assert.equal(C.bilanMois(moisExemple(), extras).resteReel, C.bilanMois(moisExemple()).resteReel - e(50));
+  assert.ok(C.mouvementsDuMois(moisExemple(), extras).some((m) => m.destination === 'Cadeaux de Noël' && m.montant === e(50)));
+});
+
+test('projet mis de côté : baisse seulement le reste prévu', () => {
+  const p = projetNoel('cote', ['2026-12']);
+  p.postes[0].paiement = { montant: e(50), date: '2026-12-05' };
+  const sans = C.montantsMois(moisExemple());
+  const avec = C.montantsMois(moisExemple(), C.projetsDuMois([p], '2026-12'));
+  assert.equal(avec.restePrevu, sans.restePrevu - e(200));
+  assert.equal(avec.fraisPrevus, sans.fraisPrevus);
+  assert.equal(avec.soldeAttendu, sans.soldeAttendu);
+  assert.equal(avec.misDeCote, e(200));
+});
+
+test('projet sur plusieurs mois : parts égales, le non-dépensé passe au mois suivant une fois le mois terminé', () => {
+  const p = projetNoel('enveloppe', ['2027-01', '2026-12']);
+  const enDec = '2026-12-15';
+  const enJanv = '2027-01-05';
+  let r = C.repartitionProjet(p, undefined, enDec);
+  assert.deepEqual(r.map((x) => [x.cle, x.part]), [['2026-12', e(100)], ['2027-01', e(100)]]);
+  // Décembre : 60 € dépensés. Tant que Décembre est en cours, Janvier garde 100 € ; une fois terminé, 140 €.
+  p.postes[0].paiement = { montant: e(60), date: '2026-12-10' };
+  assert.equal(C.repartitionProjet(p, undefined, enDec)[1].part, e(100));
+  r = C.repartitionProjet(p, undefined, enJanv);
+  assert.deepEqual(r.map((x) => [x.part, x.depense]), [[e(100), e(60)], [e(140), 0]]);
+  // Décembre : 130 € dépensés (dépassement) → Janvier n'a plus que 70 €, tout de suite.
+  p.postes[1].paiement = { montant: e(70), date: '2026-12-12' };
+  assert.equal(C.repartitionProjet(p, undefined, enDec)[1].part, e(70));
+  assert.equal(C.repartitionProjet(p, undefined, enJanv)[1].part, e(70));
+  // Un achat daté hors des mois choisis va au mois choisi suivant, sinon au dernier.
+  p.postes[2].paiement = { montant: e(10), date: '2026-11-15' };
+  p.postes[3].paiement = { montant: e(10), date: '2027-03-01' };
+  r = C.repartitionProjet(p, undefined, enJanv);
+  assert.equal(r[0].depense, e(140));
+  assert.equal(r[1].depense, e(10));
+});
+
+test('projet sur 3 mois : centimes répartis, total exact', () => {
+  const p = projetNoel('cote', ['2026-12', '2027-01', '2027-02']);
+  p.postes = [{ id: 'x', libelle: 'Total', prevu: 10000, paiement: null }];
+  const r = C.repartitionProjet(p);
+  assert.deepEqual(r.map((x) => x.part), [3333, 3333, 3334]);
+});
+
+test('aperçu d\'un nouveau mois avec un projet intégré', () => {
+  const modele = { lignes: [{ id: 'a', libelle: 'Loyer', type: 'debit', prevu: e(700), ordre: 0 }] };
+  const a = C.apercuNouveauMois(modele, '2026-12', e(2000), e(400), [
+    { nom: 'Noël', mode: 'enveloppe', part: e(200) }, { nom: 'Vacances', mode: 'cote', part: e(100) }]);
+  assert.equal(a.fraisPrevus, e(900));
+  assert.equal(a.misDeCote, e(100));
+  assert.equal(a.restePrevu, e(2000 - 900 - 400 - 100));
+});

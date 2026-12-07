@@ -269,11 +269,20 @@ export function dateDebitPrevue(cle, jour) {
 
 // ---------- Montants du mois ----------
 
-export function montantsMois(mois) {
+/**
+ * Montants du mois. `projets` : parts des projets intégrés à ce mois (voir projetsDuMois) ;
+ * vide par défaut, car un projet reste à part tant que l'utilisateur ne l'intègre pas.
+ * - mode « enveloppe » : la part compte comme une ligne de frais (prévu = part, dépenses = achats du mois) ;
+ * - mode « cote » (mis de côté) : la part baisse seulement le reste prévu.
+ */
+export function montantsMois(mois, projets = []) {
   const lignes = mois.lignes || [];
-  const fraisPrevus = somme(lignes, (l) => l.prevu);
-  const fraisDepenses = somme(lignes, depenseLigne);
-  const restantsLignes = somme(lignes, restantLigne);
+  const enveloppes = projets.filter((p) => p.mode === 'enveloppe');
+  const deCote = projets.filter((p) => p.mode === 'cote');
+  const fraisPrevus = somme(lignes, (l) => l.prevu) + somme(enveloppes, (p) => p.part);
+  const fraisDepenses = somme(lignes, depenseLigne) + somme(enveloppes, (p) => p.depense);
+  const restantsLignes = somme(lignes, restantLigne) + somme(enveloppes, (p) => p.restant);
+  const misDeCote = somme(deCote, (p) => p.part);
   const loisirsBudget = mois.loisirsBudget || 0;
   const loisirsDepenses = somme(mois.loisirs || [], (m) => m.montant);
   const loisirsRestants = loisirsBudget - loisirsDepenses;
@@ -282,10 +291,11 @@ export function montantsMois(mois) {
     fraisPrevus,
     fraisDepenses,
     fraisRestants: restantsLignes,
+    misDeCote,
     loisirsBudget,
     loisirsDepenses,
     loisirsRestants,
-    restePrevu: (mois.paye || 0) - fraisPrevus - loisirsBudget,
+    restePrevu: (mois.paye || 0) - fraisPrevus - loisirsBudget - misDeCote,
     soldeAttendu: restantsLignes + loisirsRestants,
   };
 }
@@ -341,9 +351,14 @@ export function aVerifier(mois, aujourdhui) {
     .sort((a, b) => (a.date < b.date ? -1 : 1));
 }
 
-/** Tous les mouvements du mois (lignes et loisirs), du plus récent au plus ancien. */
-export function mouvementsDuMois(mois) {
+/** Tous les mouvements du mois (lignes, loisirs et achats des projets intégrés en enveloppe), du plus récent au plus ancien. */
+export function mouvementsDuMois(mois, projets = []) {
   const tous = [];
+  for (const p of projets.filter((x) => x.mode === 'enveloppe')) {
+    for (const a of p.achats || []) {
+      tous.push({ id: a.posteId, montant: a.montant, date: a.date, note: a.libelle, ligneId: null, projetId: p.id, destination: p.nom });
+    }
+  }
   for (const l of mois.lignes || []) {
     for (const m of l.mouvements || []) tous.push({ ...m, ligneId: l.id, destination: l.libelle });
   }
@@ -353,8 +368,8 @@ export function mouvementsDuMois(mois) {
     return (b.creeLe || '') < (a.creeLe || '') ? -1 : 1;
   });
 }
-export function derniersMouvements(mois, n = 10) {
-  return mouvementsDuMois(mois).slice(0, n);
+export function derniersMouvements(mois, n = 10, projets = []) {
+  return mouvementsDuMois(mois, projets).slice(0, n);
 }
 
 // ---------- Loisirs par semaine ----------
@@ -413,34 +428,117 @@ export function modeleRange(modele) {
  * Ce que donnera un mois avant de le créer : frais prévus copiés du modèle (dont les
  * paiements échelonnés du mois), reste prévu, et budget loisirs par semaine.
  */
-export function apercuNouveauMois(modele, cle, paye, loisirsBudget) {
+export function apercuNouveauMois(modele, cle, paye, loisirsBudget, projets = []) {
   const lignes = lignesPourMois(modele, cle, () => '');
-  const fraisPrevus = somme(lignes, (l) => l.prevu);
+  const projEnveloppe = projets.filter((p) => p.mode === 'enveloppe');
+  const projCote = projets.filter((p) => p.mode === 'cote');
+  const fraisPrevus = somme(lignes, (l) => l.prevu) + somme(projEnveloppe, (p) => p.part);
+  const misDeCote = somme(projCote, (p) => p.part);
   const periode = periodeMois(cle);
   const { semaines } = decouperSemaines(periode.debut, periode.fin);
   const loisirs = Math.max(0, loisirsBudget || 0);
   return {
     periode,
     nbLignes: lignes.length,
+    nbProjets: projEnveloppe.length,
     fraisPrevus,
     echeances: lignes.filter((l) => l.echeance)
       .map((l) => ({ libelle: l.libelle, prevu: l.prevu, numero: l.echeance.numero, total: l.echeance.total })),
-    restePrevu: (paye || 0) - fraisPrevus - loisirs,
+    projets: projets.map((p) => ({ nom: p.nom, mode: p.mode, part: p.part })),
+    misDeCote,
+    restePrevu: (paye || 0) - fraisPrevus - loisirs - misDeCote,
     nbSemaines: semaines.length,
     loisirsParSemaine: budgetsSemaines(loisirs, semaines.length, [])[0].base,
   };
 }
 
+// ---------- Projets (budgets à part) ----------
+
+export const MODES_PROJET = {
+  apart: 'À part',
+  enveloppe: 'Comme une enveloppe',
+  cote: 'Mis de côté',
+};
+
+export function totalProjet(projet) {
+  return somme(projet.postes || [], (p) => p.prevu);
+}
+export function payeProjet(projet) {
+  return somme((projet.postes || []).filter((p) => p.paiement), (p) => p.paiement.montant);
+}
+export function etatProjet(projet) {
+  const total = totalProjet(projet);
+  const paye = payeProjet(projet);
+  const postes = projet.postes || [];
+  return {
+    total,
+    paye,
+    restant: total - paye,
+    nbPostes: postes.length,
+    nbPayes: postes.filter((p) => p.paiement).length,
+  };
+}
+
+/** Le projet compte-t-il dans les calculs des mois ? Seulement si l'utilisateur l'a intégré à au moins un mois. */
+export function projetIntegre(projet) {
+  return projet.mode !== 'apart' && (projet.mois || []).length > 0;
+}
+
+/**
+ * Répartition d'un projet intégré sur ses mois. Chaque achat est rattaché au mois choisi dont la période
+ * le contient, sinon au mois choisi suivant, sinon au dernier. Part d'un mois = (budget total − ce qu'ont pris
+ * les mois choisis d'avant) ÷ nombre de mois restants (jamais négative). Un mois d'avant « prend » :
+ * - s'il est terminé : ce qui y a été dépensé (le non-dépensé passe aux mois suivants) ;
+ * - s'il est en cours ou à venir : sa part, ou plus si on l'a déjà dépassée.
+ * periodeDe(cle) → { debut, fin } (fin exclue). aujourdhui : date du jour.
+ */
+export function repartitionProjet(projet, periodeDe = (cle) => periodeMois(cle), aujourdhui = '0000-01-01') {
+  if (!projetIntegre(projet)) return [];
+  const mois = [...new Set(projet.mois)].sort();
+  const periodes = mois.map((cle) => periodeDe(cle));
+  const achats = mois.map(() => []);
+  for (const poste of projet.postes || []) {
+    if (!poste.paiement) continue;
+    let k = periodes.findIndex((p) => poste.paiement.date < p.fin);
+    if (k < 0) k = mois.length - 1;
+    achats[k].push({ ...poste.paiement, libelle: poste.libelle, posteId: poste.id });
+  }
+  const total = totalProjet(projet);
+  const resultat = [];
+  let prisAvant = 0;
+  for (let k = 0; k < mois.length; k += 1) {
+    const restantAPartager = Math.max(0, total - prisAvant);
+    const nbRestants = mois.length - k;
+    const part = k === mois.length - 1 ? restantAPartager : Math.floor(restantAPartager / nbRestants);
+    const depense = somme(achats[k], (a) => a.montant);
+    const termine = aujourdhui >= periodes[k].fin;
+    resultat.push({ cle: mois[k], part, depense, restant: part - depense, termine, achats: achats[k] });
+    prisAvant += termine ? depense : Math.max(part, depense);
+  }
+  return resultat;
+}
+
+/** Parts des projets intégrés à un mois donné, prêtes pour montantsMois / bilanMois. */
+export function projetsDuMois(projets, cle, periodeDe = (c) => periodeMois(c), aujourdhui = '0000-01-01') {
+  const res = [];
+  for (const projet of projets || []) {
+    const r = repartitionProjet(projet, periodeDe, aujourdhui).find((x) => x.cle === cle);
+    if (r) res.push({ id: projet.id, nom: projet.nom, mode: projet.mode, ...r });
+  }
+  return res;
+}
+
 // ---------- Bilan ----------
 
-export function bilanMois(mois) {
-  const t = montantsMois(mois);
+export function bilanMois(mois, projets = []) {
+  const t = montantsMois(mois, projets);
   return {
     paye: t.paye,
     fraisPrevus: t.fraisPrevus,
     fraisDebites: t.fraisDepenses,
     loisirsPrevus: t.loisirsBudget,
     loisirsDepenses: t.loisirsDepenses,
+    misDeCote: t.misDeCote,
     restePrevu: t.restePrevu,
     resteReel: t.paye - t.fraisDepenses - t.loisirsDepenses,
     nonDebitees: (mois.lignes || []).filter((l) => estTypeDebit(l) && !estDebitee(l)),

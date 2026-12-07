@@ -12,7 +12,7 @@ const cls = (cents) => (cents < 0 ? ' negatif' : '');
 
 let donnees = D.charger();
 const etat = { moisVu: null, reordonner: false };
-const ECRANS = ['accueil', 'frais', 'loisirs', 'modele', 'historique', 'reglages'];
+const ECRANS = ['accueil', 'frais', 'loisirs', 'projets', 'projet', 'modele', 'historique', 'reglages'];
 
 // ---------- Outils ----------
 
@@ -33,7 +33,16 @@ function modifier(fn) {
 }
 function ecranCourant() {
   const h = location.hash.replace('#', '');
-  return ECRANS.includes(h) ? h : 'accueil';
+  if (h.startsWith('projet-')) return 'projet';
+  return ECRANS.includes(h) && h !== 'projet' ? h : 'accueil';
+}
+function projetOuvert() {
+  const id = location.hash.replace('#projet-', '');
+  return (donnees.projets || []).find((p) => p.id === id) || null;
+}
+/** Parts des projets que l'utilisateur a intégrés à ce mois (vide sinon). */
+function extras(mois) {
+  return mois ? D.projetsDuMois(donnees, mois.cle, aujourdhui()) : [];
 }
 function moisAffiche() {
   return (etat.moisVu && D.trouverMois(donnees, etat.moisVu)) || D.moisEnCours(donnees);
@@ -120,11 +129,13 @@ function rendre() {
   const ecran = ecranCourant();
   if (ecran === 'accueil' || ecran === 'modele' || ecran === 'reglages') etat.moisVu = null;
   if (ecran !== 'modele') etat.reordonner = false;
-  document.querySelectorAll('.onglets a').forEach((a) => a.classList.toggle('actif', a.dataset.onglet === ecran));
+  const onglet = { modele: 'reglages', projet: 'projets' }[ecran] || ecran;
+  document.querySelectorAll('.onglets a').forEach((a) => a.classList.toggle('actif', a.dataset.onglet === onglet));
   rendreBandeaux();
   const vue = $('#vue');
   vue.innerHTML = ({
     accueil: vueAccueil, frais: vueFrais, loisirs: vueLoisirs,
+    projets: vueProjets, projet: vueProjet,
     modele: vueModele, historique: vueHistorique, reglages: vueReglages,
   })[ecran]();
   // Le bouton « + » n'apparaît que sur l'Accueil.
@@ -163,10 +174,11 @@ function ligneMouvement(m, { avecDestination = true } = {}) {
   // Titre : la note si elle existe, sinon la destination. Montant en rouge précédé de « − » (dépense).
   const titre = m.note || (avecDestination ? m.destination : 'Dépense');
   const sous = [avecDestination && m.note ? m.destination : '', C.formatDateLongue(m.date).slice(0, -5)].filter(Boolean).join(', ');
-  const loisirs = !m.ligneId;
+  const loisirs = !m.ligneId && !m.projetId;
   const depense = m.montant >= 0;
-  return `<button class="cellule" data-action="modifier-mouvement" data-id="${esc(m.id)}" data-ligne="${esc(m.ligneId || '')}">
-    ${avecDestination ? `<span class="pastille ${loisirs ? '' : 'frais'}" aria-hidden="true">${esc((m.destination || '?').charAt(0).toUpperCase())}</span>` : ''}
+  const action = m.projetId ? `data-action="ouvrir-projet" data-id="${esc(m.projetId)}"` : `data-action="modifier-mouvement" data-id="${esc(m.id)}" data-ligne="${esc(m.ligneId || '')}"`;
+  return `<button class="cellule" ${action}>
+    ${avecDestination ? `<span class="pastille ${m.projetId ? 'cobalt' : (loisirs ? '' : 'frais')}" aria-hidden="true">${esc((m.destination || '?').charAt(0).toUpperCase())}</span>` : ''}
     <span class="cellule-texte"><span>${esc(titre)}</span><small>${esc(sous)}</small></span>
     <span class="chiffres ${depense ? 'depense' : 'positif'}">${depense ? '−' : '+'}${fm(Math.abs(m.montant))}</span></button>`;
 }
@@ -197,12 +209,13 @@ function vueAccueil() {
       </div>`;
   }
   const auj = aujourdhui();
-  const t = C.montantsMois(mois);
+  const ex = extras(mois);
+  const t = C.montantsMois(mois, ex);
   const p = D.periodeDe(donnees, mois);
   const l = C.etatLoisirs(mois, D.payeDateSuivant(donnees, mois.cle), auj);
   const sem = l.indexCourant !== null ? l.semaines[l.indexCourant] : null;
   const verif = C.aVerifier(mois, auj);
-  const derniers = C.derniersMouvements(mois, 10);
+  const derniers = C.derniersMouvements(mois, 10, ex);
   const termine = auj >= p.fin;
 
   return `<header class="titre-ecran"><h1>${esc(C.libelleMois(mois.cle))}</h1>
@@ -263,7 +276,9 @@ function sousTexteLigne(mois, l) {
 function vueFrais() {
   const mois = moisAffiche();
   if (!mois) return pasDeMois('Frais');
-  const t = C.montantsMois(mois);
+  const ex = extras(mois);
+  const t = C.montantsMois(mois, ex);
+  const projEnv = ex.filter((x) => x.mode === 'enveloppe');
   const s = C.sectionsFrais(mois);
   const auj = aujourdhui();
   const groupes = C.regrouperParCategorie(mois);
@@ -313,6 +328,11 @@ function vueFrais() {
       <div class="groupe">${s.aDebiter.map(ligneADebiter).join('')}</div>
       <p class="aide marge">Touchez le rond quand le débit apparaît sur votre compte.</p>` : ''}
     ${s.enveloppes.length ? `<h2 class="titre-section vert-texte">Enveloppes <span class="compte vert">${s.enveloppes.length}</span></h2><div class="groupe">${s.enveloppes.map(ligneEnveloppe).join('')}</div>` : ''}
+    ${projEnv.length ? `<h2 class="titre-section cobalt-texte">Projets intégrés <span class="compte cobalt">${projEnv.length}</span></h2>
+      <div class="groupe">${projEnv.map((x) => `<button class="cellule" data-action="ouvrir-projet" data-id="${esc(x.id)}">
+        <span class="pastille cobalt">${esc(x.nom.charAt(0).toUpperCase())}</span>
+        <span class="cellule-texte"><span>${esc(x.nom)}</span><small>${fm(x.depense)} dépensés sur ${fm(x.part)} ce mois-ci</small>${jauge(x.depense, x.part, 'vert')}</span>
+        <span class="chiffres ${x.restant > 0 ? 'positif' : 'negatif'}">${fm(x.restant)}</span><span class="chevron" aria-hidden="true"></span></button>`).join('')}</div>` : ''}
     ${s.debites.length ? `<h2 class="titre-section rouge-texte">Déjà débité <span class="compte rouge">${s.debites.length}</span></h2>
       <div class="groupe">${s.debites.map(ligneDebitee).join('')}</div>` : ''}
     ${mois.lignes.length ? '' : '<div class="groupe"><p class="vide">Aucune ligne ce mois-ci.</p></div>'}
@@ -325,6 +345,7 @@ function vueFrais() {
       <div class="cellule"><span class="cellule-texte">Paye</span><strong class="chiffres">${fm(t.paye)}</strong></div>
       <div class="cellule"><span class="cellule-texte">Frais prévus</span><strong class="chiffres">${fm(t.fraisPrevus)}</strong></div>
       <div class="cellule"><span class="cellule-texte">Budget loisirs</span><strong class="chiffres">${fm(t.loisirsBudget)}</strong></div>
+      ${t.misDeCote ? `<div class="cellule"><span class="cellule-texte"><span>Mis de côté pour les projets</span><small>${ex.filter((x) => x.mode === 'cote').map((x) => esc(x.nom)).join(', ')}</small></span><strong class="chiffres">${fm(t.misDeCote)}</strong></div>` : ''}
       <div class="cellule"><span class="cellule-texte">Reste prévu</span><strong class="chiffres ${t.restePrevu >= 0 ? 'positif' : 'negatif'}">${t.restePrevu > 0 ? '+' : ''}${fm(t.restePrevu)}</strong></div>
       <button class="cellule lien-action" data-action="parametres-mois">Modifier la paye, les loisirs ou les dates</button>
     </div>`;
@@ -439,7 +460,8 @@ function vueModele() {
       <span class="chiffres">${fm(l.prevu)}</span>
       <span class="chevron" aria-hidden="true"></span></div>`;
   };
-  return `<header class="titre-ecran"><h1>Modèle</h1>
+  return `<a class="retour" href="#reglages">Réglages</a>
+    <header class="titre-ecran"><h1>Modèle</h1>
       <p>La base de chaque nouveau mois : <strong class="chiffres">${fm(total)}</strong> de frais permanents</p></header>
     <details class="groupe pad" ${m.lignes.length ? '' : 'open'}><summary>Comment remplir le modèle ?</summary>
       <p><strong>Une ligne = un mouvement sur votre relevé bancaire.</strong></p>
@@ -472,6 +494,201 @@ function vueModele() {
     <p class="aide marge">Les catégories rangent les lignes avec un sous-total. Vous pouvez aussi en créer une depuis le formulaire d'une ligne.</p>`;
 }
 
+// ---------- Projets (budgets à part) ----------
+
+function texteModeProjet(p) {
+  if (!C.projetIntegre(p)) return 'À part : ne compte dans aucun mois';
+  const noms = [...p.mois].sort().map((c) => C.libelleMois(c));
+  return `${p.mode === 'cote' ? 'Mis de côté' : 'En enveloppe'} sur ${noms.join(', ')}`;
+}
+
+function vueProjets() {
+  const liste = donnees.projets || [];
+  return `<header class="titre-ecran"><h1>Projets</h1><p>Des budgets à part : cadeaux, fête, vacances…</p></header>
+    <div class="boutons" style="margin-top:0"><button class="principal" data-action="nouveau-projet">+ Nouveau projet</button></div>
+    ${liste.length ? liste.map((p) => {
+    const e = C.etatProjet(p);
+    return `<button class="carte-projet" data-action="ouvrir-projet" data-id="${esc(p.id)}">
+        <span class="carte-projet-tete"><span class="carte-projet-nom">${esc(p.nom)}</span><span class="chevron" aria-hidden="true"></span></span>
+        <span class="carte-projet-mode${C.projetIntegre(p) ? ' integre' : ''}">${esc(texteModeProjet(p))}</span>
+        <span class="carte-projet-chiffres"><span><small>Budget</small><strong class="chiffres">${fm(e.total)}</strong></span>
+          <span><small>Dépensé</small><strong class="chiffres depense">${e.paye ? '−' : ''}${fm(e.paye)}</strong></span>
+          <span><small>Restant</small><strong class="chiffres ${e.restant > 0 ? 'positif' : (e.restant < 0 ? 'negatif' : '')}">${fm(e.restant)}</strong></span></span>
+        ${jauge(e.paye, e.total, 'vert')}
+        <span class="carte-projet-pied">${e.nbPayes} sur ${e.nbPostes} payé${e.nbPayes > 1 ? 's' : ''}</span>
+      </button>`;
+  }).join('') : `<div class="groupe pad vide"><p><strong>Aucun projet pour l'instant.</strong></p>
+      <p>Un projet sert à prévoir une dépense exceptionnelle, par exemple les cadeaux de Noël : une ligne par personne, puis vous cochez au fur et à mesure des achats.</p>
+      <p class="aide">Par défaut, un projet reste à part et ne touche à aucun calcul du mois.</p></div>`}`;
+}
+
+function vueProjet() {
+  const p = projetOuvert();
+  if (!p) return `<a class="retour" href="#projets">Projets</a><div class="groupe pad vide"><p>Ce projet n'existe plus.</p></div>`;
+  const e = C.etatProjet(p);
+  const rep = C.repartitionProjet(p, (c) => D.periodeParCle(donnees, c), aujourdhui());
+  const postes = [...p.postes].sort((a, b) => (a.paiement ? 1 : 0) - (b.paiement ? 1 : 0) || (b.prevu - a.prevu));
+  return `<a class="retour" href="#projets">Projets</a>
+    <header class="titre-ecran"><h1>${esc(p.nom)}</h1><p>${esc(texteModeProjet(p))}</p></header>
+    <section class="hero">
+      <p class="hero-libelle">Reste à dépenser</p>
+      <p class="hero-montant chiffres" data-test="projet-restant">${fm(e.restant)}</p>
+      <div class="hero-detail">
+        <div><span>Budget total</span><strong class="chiffres">${fm(e.total)}</strong></div>
+        <div><span>Déjà dépensé</span><strong class="chiffres">${e.paye ? '−' : ''}${fm(e.paye)}</strong></div>
+      </div>
+    </section>
+    <h2 class="titre-section">Postes <span class="compte">${e.nbPostes}</span></h2>
+    <div class="groupe">${postes.map((x) => `<div class="cellule${x.paiement ? ' passe' : ''}" data-test-poste="${esc(x.libelle)}">
+        <button class="cellule-texte lien" data-action="modifier-poste" data-id="${esc(x.id)}"><span>${esc(x.libelle)}</span>
+          <small>${x.paiement ? `payé le ${C.formatDateCourte(x.paiement.date)}${x.paiement.montant !== x.prevu ? `, prévu ${fm(x.prevu)}` : ''}` : 'à payer'}</small></button>
+        ${x.paiement ? montantMoins(x.paiement.montant) : `<span class="chiffres">${fm(x.prevu)}</span>`}
+        <button class="coche${x.paiement ? ' cochee' : ''}" data-action="payer-poste" data-id="${esc(x.id)}" aria-label="${x.paiement ? `Annuler le paiement de ${esc(x.libelle)}` : `Marquer ${esc(x.libelle)} comme payé`}"></button>
+      </div>`).join('')}
+      <form class="ajout-poste" data-ajout-poste>
+        <input name="libelle" placeholder="Nouveau poste (ex. Mathieu)" autocomplete="off" aria-label="Nom du poste">
+        <input name="prevu" inputmode="decimal" placeholder="0,00" autocomplete="off" aria-label="Montant prévu">
+        <button type="submit" class="plus-petit" aria-label="Ajouter le poste">+</button>
+      </form>
+    </div>
+    <p class="aide marge">Touchez le rond quand c'est payé : le montant prévu est compté, vous pouvez le corriger en touchant la ligne.</p>
+    ${rep.length ? `<h2 class="titre-section">Dans vos mois</h2>
+      <div class="groupe">${rep.map((r) => `<div class="cellule"><span class="cellule-texte"><span>${esc(C.libelleMois(r.cle))}</span>
+        <small>${p.mode === 'cote' ? 'mis de côté' : `${fm(r.depense)} dépensés`}${r.termine ? ', terminé' : ''}</small></span>
+        <span class="valeur-droite"><span class="chiffres">${fm(r.part)}</span><small>part du mois</small></span></div>`).join('')}</div>
+      <p class="aide marge">${rep.length > 1 ? 'Parts égales ; quand un mois se termine, ce qui n\'a pas été dépensé passe aux mois suivants, et un dépassement les réduit.' : ''}</p>` : ''}
+    <div class="boutons"><button data-action="modifier-projet" data-id="${esc(p.id)}">Modifier le projet</button></div>`;
+}
+
+function moisProposesProjet(p) {
+  const depart = (D.moisEnCours(donnees) || { cle: D.cleProposee(donnees) }).cle;
+  const liste = [];
+  let c = depart;
+  for (let i = 0; i < 12; i += 1) { liste.push(c); c = C.moisSuivant(c); }
+  for (const m of (p && p.mois) || []) if (!liste.includes(m)) liste.push(m);
+  return liste.sort();
+}
+
+function ouvrirProjetForm(id) {
+  const existant = id ? donnees.projets.find((p) => p.id === id) : null;
+  const p = existant || { nom: '', mode: 'apart', mois: [] };
+  const choix = moisProposesProjet(p);
+  const form = feuille(existant ? 'Modifier le projet' : 'Nouveau projet', `
+    <label for="pj-nom">Nom</label><input id="pj-nom" name="nom" autocomplete="off" value="${esc(p.nom)}" placeholder="ex. Cadeaux de Noël">
+    <label>L'intégrer au budget de vos mois ?</label>
+    <div class="segment">
+      ${Object.entries(C.MODES_PROJET).map(([k, v]) => `<label><input type="radio" name="mode" value="${k}" ${p.mode === k ? 'checked' : ''}><span>${k === 'apart' ? 'Non, à part' : (k === 'enveloppe' ? 'En enveloppe' : 'Mis de côté')}</span></label>`).join('')}
+    </div>
+    <p class="aide" data-aide-mode></p>
+    <div data-zone-mois>
+      <label>Dans quel(s) mois ?</label>
+      <div class="puces">${choix.map((c) => `<label class="puce"><input type="checkbox" name="mois" value="${c}" ${p.mois.includes(c) ? 'checked' : ''}><span>${esc(C.libelleMois(c))}</span></label>`).join('')}</div>
+      <p class="aide">Sur plusieurs mois : parts égales, recalculées quand un mois se termine.</p>
+    </div>`, {
+    texteValider: existant ? 'Enregistrer' : 'Créer le projet',
+    onValider: (f) => {
+      const nom = f.nom.value.trim();
+      if (!nom) return erreurFeuille(f, 'Indiquez un nom.');
+      const mode = f.querySelector('[name="mode"]:checked').value;
+      const mois = [...f.querySelectorAll('[name="mois"]:checked')].map((x) => x.value).sort();
+      if (mode !== 'apart' && !mois.length) return erreurFeuille(f, 'Choisissez au moins un mois, ou « Non, à part ».');
+      let nouvelId = null;
+      modifier((d) => {
+        if (existant) Object.assign(existant, { nom, mode, mois: mode === 'apart' ? [] : mois });
+        else {
+          nouvelId = D.genId();
+          d.projets.push({ id: nouvelId, nom, mode, mois: mode === 'apart' ? [] : mois, postes: [], creeLe: new Date().toISOString() });
+        }
+      });
+      if (nouvelId) location.hash = `#projet-${nouvelId}`;
+      toast(existant ? 'Projet modifié' : 'Projet créé');
+      return true;
+    },
+    extra: existant ? '<div class="boutons"><button type="button" class="discret rouge-texte" data-supprimer>Supprimer le projet</button></div>' : '',
+  });
+  const AIDES = {
+    apart: 'Le projet ne touche à aucun calcul de vos mois.',
+    enveloppe: 'Une ligne apparaît dans Frais : elle compte dans les frais prévus, le reste prévu et le solde attendu.',
+    cote: 'La part baisse seulement le reste prévu du mois ; le solde attendu ne change pas.',
+  };
+  const maj = () => {
+    const mode = form.querySelector('[name="mode"]:checked').value;
+    form.querySelector('[data-aide-mode]').textContent = AIDES[mode];
+    form.querySelector('[data-zone-mois]').hidden = mode === 'apart';
+  };
+  form.addEventListener('change', maj);
+  maj();
+  if (!existant) form.nom.focus();
+  if (existant) {
+    form.querySelector('[data-supprimer]').addEventListener('click', async () => {
+      fermerFeuilles();
+      if (!await confirmer(`Supprimer le projet « ${existant.nom} » et ses ${existant.postes.length} poste(s) ? Cette action est définitive.`)) return;
+      modifier((d) => { d.projets = d.projets.filter((x) => x.id !== existant.id); });
+      location.hash = '#projets';
+      toast('Projet supprimé');
+    });
+  }
+}
+
+function ajouterPoste(form) {
+  const p = projetOuvert();
+  const libelle = form.libelle.value.trim();
+  const prevu = C.parseMontant(form.prevu.value);
+  if (!libelle) { form.libelle.focus(); toast('Indiquez le nom du poste.'); return; }
+  if (prevu === null || prevu < 0) { form.prevu.focus(); toast('Indiquez un montant (ex. 50).'); return; }
+  modifier(() => { p.postes.push({ id: D.genId(), libelle, prevu, paiement: null }); });
+  const champ = $('[data-ajout-poste] [name="libelle"]');
+  if (champ) champ.focus();
+}
+
+function payerPoste(id) {
+  const p = projetOuvert();
+  const x = p && p.postes.find((y) => y.id === id);
+  if (!x) return;
+  modifier(() => { x.paiement = x.paiement ? null : { montant: x.prevu, date: aujourdhui() }; });
+  toast(x.paiement ? `${x.libelle} : payé` : `${x.libelle} : paiement annulé`);
+}
+
+function ouvrirPoste(id) {
+  const p = projetOuvert();
+  const x = p && p.postes.find((y) => y.id === id);
+  if (!x) return;
+  const form = feuille('Modifier le poste', `
+    <div class="deux"><div><label for="po-lib">Nom</label><input id="po-lib" name="libelle" autocomplete="off" value="${esc(x.libelle)}"></div>
+    <div><label for="po-prevu">Prévu (€)</label><input id="po-prevu" name="prevu" inputmode="decimal" autocomplete="off" value="${esc(C.montantPourSaisie(x.prevu))}"></div></div>
+    <label class="case"><input type="checkbox" name="paye" ${x.paiement ? 'checked' : ''}> Payé</label>
+    <div class="deux" data-zone-paiement><div><label for="po-mt">Montant payé (€)</label><input id="po-mt" name="montant" inputmode="decimal" autocomplete="off" value="${esc(C.montantPourSaisie(x.paiement ? x.paiement.montant : x.prevu))}"></div>
+    <div><label for="po-date">Date</label><input id="po-date" name="date" type="date" value="${esc(x.paiement ? x.paiement.date : aujourdhui())}"></div></div>`, {
+    sousTitre: p.nom,
+    onValider: (f) => {
+      const libelle = f.libelle.value.trim();
+      const prevu = C.parseMontant(f.prevu.value);
+      if (!libelle) return erreurFeuille(f, 'Indiquez un nom.');
+      if (prevu === null || prevu < 0) return erreurFeuille(f, 'Montant prévu invalide.');
+      let paiement = null;
+      if (f.paye.checked) {
+        const montant = C.parseMontant(f.montant.value);
+        if (montant === null) return erreurFeuille(f, 'Montant payé invalide.');
+        if (!f.date.value) return erreurFeuille(f, 'Indiquez la date.');
+        paiement = { montant, date: f.date.value };
+      }
+      modifier(() => { Object.assign(x, { libelle, prevu, paiement }); });
+      toast('Poste modifié');
+      return true;
+    },
+    extra: '<div class="boutons"><button type="button" class="discret rouge-texte" data-supprimer>Supprimer ce poste</button></div>',
+  });
+  const maj = () => { form.querySelector('[data-zone-paiement]').hidden = !form.paye.checked; };
+  form.paye.addEventListener('change', maj);
+  maj();
+  form.querySelector('[data-supprimer]').addEventListener('click', async () => {
+    fermerFeuilles();
+    if (!await confirmer(`Supprimer « ${x.libelle} » du projet ?`)) return;
+    modifier(() => { p.postes = p.postes.filter((y) => y.id !== x.id); });
+    toast('Poste supprimé');
+  });
+}
+
 // ---------- Historique ----------
 
 function montantSigne(v) {
@@ -486,7 +703,7 @@ function vueHistorique() {
   return `<header class="titre-ecran"><h1>Mois</h1><p>Vos périodes de paye et leur bilan</p></header>
     <div class="boutons" style="margin-top:0"><button class="principal" data-action="nouveau-mois">+ Créer ${esc(C.libelleMois(D.cleProposee(donnees)))}</button></div>
     ${liste.length ? `<div class="groupe">${liste.map((m) => {
-    const b = C.bilanMois(m);
+    const b = C.bilanMois(m, extras(m));
     const [a, mm] = m.cle.split('-');
     const abrev = C.libelleMois(m.cle).slice(0, 3).toLowerCase();
     return `<button class="cellule" data-action="voir-bilan" data-cle="${esc(m.cle)}">
@@ -500,7 +717,7 @@ function vueHistorique() {
 }
 
 function htmlBilan(mois) {
-  const b = C.bilanMois(mois);
+  const b = C.bilanMois(mois, extras(mois));
   return `<div class="hero petit-hero">
       <p class="hero-libelle">Reste réel du mois</p>
       <p class="hero-montant chiffres">${b.resteReel > 0 ? '+' : ''}${fm(b.resteReel)}</p>
@@ -512,6 +729,7 @@ function htmlBilan(mois) {
     <div class="groupe">
       <div class="cellule"><span class="cellule-texte"><span>Frais débités</span><small>sur ${fm(b.fraisPrevus)} prévus</small></span>${montantMoins(b.fraisDebites)}</div>
       <div class="cellule"><span class="cellule-texte"><span>Loisirs dépensés</span><small>sur ${fm(b.loisirsPrevus)} prévus</small></span>${montantMoins(b.loisirsDepenses)}</div>
+      ${b.misDeCote ? `<div class="cellule"><span class="cellule-texte">Mis de côté pour les projets</span><span class="chiffres">${fm(b.misDeCote)}</span></div>` : ''}
     </div>
     ${b.nonDebitees.length ? `<h3 class="titre-section orange-texte">Pas encore débité <span class="compte orange">${b.nonDebitees.length}</span></h3>
       <div class="groupe">${[...b.nonDebitees].sort((x, y) => (x.jour || 99) - (y.jour || 99)).map((l) => `<div class="cellule"><span class="pastille orange">${l.jour || '·'}</span>
@@ -554,6 +772,9 @@ function vueReglages() {
   const rappel = rappelSauvegardeActif();
   return `<header class="titre-ecran"><h1>Réglages</h1></header>
     ${rappel ? `<div class="bandeau"><span>${donnees.derniereSauvegarde ? 'Votre dernière sauvegarde date d\'avant le dernier mois créé ou de plus de 30 jours.' : 'Aucune sauvegarde pour l\'instant.'}</span></div>` : ''}
+    <h2 class="titre-section">Paramétrage</h2>
+    <div class="groupe"><a class="cellule" href="#modele"><span class="pastille frais" aria-hidden="true">M</span>
+      <span class="cellule-texte"><span>Modèle des mois</span><small>Les dépenses qui reviennent chaque mois</small></span><span class="chevron" aria-hidden="true"></span></a></div>
     <h2 class="titre-section">Sauvegarde</h2>
     <div class="groupe">
       <div class="cellule"><span class="cellule-texte"><span>Dernière sauvegarde</span><small>${donnees.mois.length} mois, ${nbMvts} dépenses sur ce téléphone</small></span>
@@ -943,9 +1164,9 @@ function htmlApercuMois(cle, payeTexte, loisirsTexte) {
   if (!/^\d{4}-\d{2}$/.test(cle)) return '';
   const paye = C.parseMontant(payeTexte) || 0;
   const loisirs = C.parseMontant(loisirsTexte) || 0;
-  const a = C.apercuNouveauMois(donnees.modele, cle, paye, loisirs);
+  const a = C.apercuNouveauMois(donnees.modele, cle, paye, loisirs, D.projetsDuMois(donnees, cle, aujourdhui()));
   const part = (v) => (paye > 0 ? Math.max(0, Math.min(100, (v / paye) * 100)) : 0);
-  const pf = part(a.fraisPrevus);
+  const pf = part(a.fraisPrevus + a.misDeCote);
   const pl = Math.min(part(loisirs), 100 - pf);
   const pr = a.restePrevu > 0 ? Math.max(0, 100 - pf - pl) : 0;
   return `<div class="apercu">
@@ -954,6 +1175,8 @@ function htmlApercuMois(cle, payeTexte, loisirsTexte) {
       ${a.echeances.length ? `<div class="apercu-detail">dont paiement${a.echeances.length > 1 ? 's' : ''} en plusieurs fois :
         ${a.echeances.map((x) => `<div class="rangee"><span>${esc(x.libelle)}, échéance ${x.numero}/${x.total}</span><span class="chiffres">${fm(x.prevu)}</span></div>`).join('')}</div>`
     : '<div class="apercu-detail">Aucun paiement en plusieurs fois ce mois-ci.</div>'}
+      ${a.projets.length ? `<div class="apercu-detail">projets intégrés :
+        ${a.projets.map((x) => `<div class="rangee"><span>${esc(x.nom)}, ${x.mode === 'cote' ? 'mis de côté' : 'enveloppe'}</span><span class="chiffres">${fm(x.part)}</span></div>`).join('')}</div>` : ''}
       <div class="apercu-ligne"><span><i class="point b-loisirs"></i>Loisirs</span><span class="chiffres">${fm(loisirs)}</span></div>
       <div class="apercu-detail">soit <strong class="chiffres">${fm(a.loisirsParSemaine)}</strong> par semaine sur ${a.nbSemaines} semaines</div>
       <div class="apercu-total${a.restePrevu < 0 ? ' negatif' : ''}"><span><i class="point b-reste"></i>Reste prévu</span><strong class="chiffres" data-test="apercu-reste">${fm(a.restePrevu)}</strong></div>
@@ -1080,6 +1303,7 @@ function importerFichier(fichier) {
         <div class="rangee"><span class="etiquette">Nombre de mois</span><strong>${a.nbMois}</strong></div>
         <div class="rangee"><span class="etiquette">Dernier mois</span><strong>${a.dernierMois ? esc(C.libelleMois(a.dernierMois)) : '—'}</strong></div>
         <div class="rangee"><span class="etiquette">Lignes du modèle</span><strong>${a.nbLignesModele}</strong></div>
+        <div class="rangee"><span class="etiquette">Projets</span><strong>${a.nbProjets}</strong></div>
       </div>
       <p><strong>Attention :</strong> les données actuelles de l'appli seront remplacées par celles de ce fichier.</p>`, {
       texteValider: 'Remplacer mes données',
@@ -1125,6 +1349,11 @@ const actions = {
     deplacer(groupe, ligne, Number(ds.sens));
   }),
   'ajouter-categorie': () => ouvrirCategorie(null),
+  'nouveau-projet': () => ouvrirProjetForm(null),
+  'modifier-projet': (ds) => ouvrirProjetForm(ds.id),
+  'ouvrir-projet': (ds) => { fermerFeuilles(); location.hash = `#projet-${ds.id}`; },
+  'payer-poste': (ds) => payerPoste(ds.id),
+  'modifier-poste': (ds) => ouvrirPoste(ds.id),
   reordonner: () => { etat.reordonner = !etat.reordonner; rendre(); },
   'renommer-categorie': (ds) => ouvrirCategorie(ds.id),
   'deplacer-categorie': (ds) => modifier((d) => {
@@ -1156,6 +1385,11 @@ document.addEventListener('click', (e) => {
   if (!el) return;
   const f = actions[el.dataset.action];
   if (f) { e.preventDefault(); f(el.dataset, el); }
+});
+document.addEventListener('submit', (e) => {
+  if (!e.target.matches('[data-ajout-poste]')) return;
+  e.preventDefault();
+  ajouterPoste(e.target);
 });
 $('#fichier-import').addEventListener('change', (e) => {
   const fichier = e.target.files && e.target.files[0];

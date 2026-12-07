@@ -1,5 +1,5 @@
 # Cahier des charges — Budget
-Version 1.6 — 07/12/2026
+Version 1.7 — 07/12/2026
 
 ## 1. Objectif
 Remplacer un tableau Google Sheets de suivi mensuel. À l'ouverture, l'utilisateur voit en un coup d'œil ce qui doit apparaître sur son compte bancaire et ce qui lui reste en loisirs (sur le mois et sur la semaine), pour comparer avec son appli bancaire. Quand les chiffres ne concordent pas, il consulte ses derniers mouvements et les prélèvements attendus pour trouver l'écart.
@@ -12,6 +12,7 @@ Son salaire varie fortement d'un mois à l'autre : chaque mois repart d'un modè
 - Mouvement : une dépense réelle saisie (montant, date, note facultative), rattachée à une ligne ou aux loisirs.
 - Catégorie : regroupement de lignes pour l'affichage, avec sous-total (ex. Logement, Abonnements).
 - Loisirs : budget « fourre-tout » du mois (bar, restaurant, jeux, vêtements…), suivi par semaine.
+- Projet : un budget à part pour une dépense exceptionnelle (cadeaux de Noël, fête, vacances…), fait de postes (section 10).
 
 ## 3. Types de lignes
 Toute ligne a un montant prévu et une liste de mouvements. Restant d'une ligne = prévu − somme de ses mouvements. Il peut être négatif en cas de dépassement, et doit l'être, car l'argent est réellement sorti du compte.
@@ -37,6 +38,7 @@ Cœur de l'appli : chaque règle de cette section est couverte par des tests.
 - Reste prévu = paye − frais prévus − budget loisirs. L'utilisateur le met de côté en début de mois : il n'entre pas dans le solde attendu.
 - Loisirs restants du mois = budget loisirs − somme des mouvements loisirs.
 - Solde attendu sur le compte = somme des restants de toutes les lignes + loisirs restants du mois. C'est le montant qui doit apparaître sur le compte bancaire à l'instant présent.
+- Projets : par défaut, ils n'entrent dans aucun de ces calculs. Seuls les projets que l'utilisateur a explicitement intégrés à ce mois comptent (section 10) : en mode « enveloppe », la part du mois s'ajoute aux frais prévus et son restant (part − achats rattachés au mois) au solde attendu ; en mode « mis de côté », la part est seulement retirée du reste prévu.
 
 ### Période de paye et semaines
 - Jour de paye : le 1er du mois ; si le 1er tombe un samedi ou un dimanche, le vendredi qui précède. Modifiable à la main pour un mois donné (jour férié, par exemple).
@@ -62,12 +64,13 @@ Cœur de l'appli : chaque règle de cette section est couverte par des tests.
 - Saisie rapide (« + ») : montant (clavier numérique) → destination (Loisirs par défaut, ou une ligne du mois) → date (aujourd'hui par défaut) → note facultative. Objectif : une dépense loisirs saisie en 3 gestes.
 - Frais du mois : un récapitulatif en trois couleurs : à débiter en orange, enveloppes en vert (rouge quand il n'y reste plus rien), déjà débité en rouge précédé de « − ». En dessous, dans le même ordre : les débits uniques pas encore débités, triés par jour, avec un bouton rond « Débité » ; les enveloppes (dépensé / prévu, restant, ajout de dépense) ; tout en bas, les débits déjà passés (pastille grise avec le jour, montant en rouge précédé de « − »). Toucher une ligne ouvre son détail : prévu / débité / restant, sous-postes, dépenses, modification. Sous-totaux par catégorie dépliables, puis paye, frais prévus, budget loisirs et reste prévu.
 - Loisirs : en haut, ce qui reste sur le mois avec une jauge ; puis chaque semaine avec ses dates, son budget, son dépensé, son restant et ses dépenses. La semaine en cours est entièrement encadrée, les semaines à venir sont atténuées, et un dépassement reporté est expliqué (« base − dépassement de la semaine précédente »).
-- Modèle : les lignes rangées en trois listes, Débits, Enveloppes et Paiements en plusieurs fois, chacune du plus gros au plus petit montant, avec son total ; ajouter, modifier et supprimer les lignes ; ajouter, modifier, supprimer et réordonner (bouton « Réordonner ») les catégories.
+- Modèle (dans Réglages, « Modèle des mois ») : les lignes rangées en trois listes, Débits, Enveloppes et Paiements en plusieurs fois, chacune du plus gros au plus petit montant, avec son total ; ajouter, modifier et supprimer les lignes ; ajouter, modifier, supprimer et réordonner (bouton « Réordonner ») les catégories.
 - Historique (onglet « Mois ») : la liste des mois avec leur reste réel (vert avec « + », rouge s'il est négatif) ; toucher un mois ouvre son bilan.
-- Réglages : sauvegarde, restauration, date de la dernière sauvegarde, numéro de version de l'appli.
+- Réglages : accès au Modèle, sauvegarde, restauration, date de la dernière sauvegarde, numéro de version de l'appli.
+- Projets (onglet de la barre du bas, à la place de Modèle) : la liste des projets avec budget, dépensé, restant et mode ; le détail d'un projet (section 10).
 
 ## 7. Bilan de mois
-Affiché à la clôture et consultable dans l'historique : paye ; frais prévus et réellement débités ; loisirs prévus et dépensés ; reste prévu ; reste réel = paye − total des mouvements du mois. Les lignes restées non débitées sont signalées.
+Affiché à la clôture et consultable dans l'historique : paye ; frais prévus et réellement débités (avec les projets intégrés en enveloppe) ; loisirs prévus et dépensés ; montant mis de côté pour les projets s'il y en a ; reste prévu ; reste réel = paye − total des mouvements du mois. Les lignes restées non débitées sont signalées.
 
 ## 8. Sauvegarde
 Les données restent uniquement sur le téléphone.
@@ -77,3 +80,18 @@ Les données restent uniquement sur le téléphone.
 
 ## 9. Hors périmètre de la v1
 Graphiques et statistiques, synchronisation entre appareils, connexion bancaire, plusieurs utilisateurs.
+
+## 10. Projets (budgets à part)
+But : prévoir une dépense exceptionnelle sans alourdir le suivi mensuel. Par défaut, un projet est totalement à part : il ne touche à aucun calcul des mois.
+- Un projet a un nom et des postes (libellé + montant prévu). Exemple « Cadeaux de Noël » : Mathieu 50 €, Florian 50 €, Manon 50 €, Noélie 50 €.
+- Budget total = somme des prévus des postes. Dépensé = somme des montants payés. Restant = total − dépensé.
+- Toucher le rond d'un poste le marque payé : montant = prévu, date = aujourd'hui, tous deux modifiables en touchant la ligne. Toucher à nouveau le rond annule le paiement.
+- À la création ou à la modification, l'utilisateur choisit le mode :
+  - « Non, à part » (par défaut) : aucun effet sur les mois ;
+  - « En enveloppe » sur un ou plusieurs mois : une ligne « Projets intégrés » apparaît dans Frais ; la part compte dans les frais prévus et le reste prévu, et les achats rattachés au mois dans le solde attendu ;
+  - « Mis de côté » sur un ou plusieurs mois : la part est seulement retirée du reste prévu ; le solde attendu ne change pas.
+- Rattachement d'un achat : au mois choisi dont la période contient sa date ; sinon au mois choisi suivant ; sinon au dernier mois choisi.
+- Part d'un mois = (budget total − ce qu'ont pris les mois choisis d'avant) ÷ nombre de mois choisis restants, jamais négative ; le dernier mois prend le reste exact. Un mois d'avant « prend » ce qui y a été dépensé s'il est terminé (le non-dépensé passe aux mois suivants), sinon sa part ou plus s'il l'a dépassée.
+  - Exemple : 200 € sur Décembre et Janvier → 100 € chacun. Décembre terminé avec 60 € dépensés → Janvier 140 €. Décembre avec 130 € dépensés → Janvier 70 €.
+- Les achats d'un projet en enveloppe apparaissent dans les dernières dépenses de l'Accueil, et l'aperçu d'un nouveau mois montre les projets qui y sont intégrés.
+

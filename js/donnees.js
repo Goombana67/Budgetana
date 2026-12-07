@@ -1,9 +1,9 @@
 // Données de l'appli : structure, migration, création de mois, export / import.
 // Les fonctions sont pures, sauf charger() et enregistrer() qui touchent au stockage.
 
-import { lignesPourMois, moisSuivant, periodeMois, aujourdhuiISO } from './calculs.js';
+import { lignesPourMois, moisSuivant, periodeMois, aujourdhuiISO, projetsDuMois as projetsDuMoisCalc } from './calculs.js';
 
-export const SCHEMA = 1;
+export const SCHEMA = 2;
 export const CLE_STOCKAGE = 'budget.donnees.v1';
 
 export function genId() {
@@ -18,6 +18,7 @@ export function donneesVides() {
     schema: SCHEMA,
     modele: { categories: [], lignes: [] },
     mois: [],
+    projets: [],
     derniereSauvegarde: null,
   };
 }
@@ -27,7 +28,9 @@ export function migrer(brut) {
   if (!brut || typeof brut !== 'object') return donneesVides();
   const d = JSON.parse(JSON.stringify(brut));
   if (!d.schema) d.schema = 1;
-  // Futures migrations : if (d.schema === 1) { …; d.schema = 2; }
+  // Schéma 2 : ajout des projets (budgets à part), vides par défaut.
+  if (d.schema === 1) { d.projets = []; d.schema = 2; }
+  // Futures migrations : if (d.schema === 2) { …; d.schema = 3; }
   d.modele = d.modele || {};
   d.modele.categories = Array.isArray(d.modele.categories) ? d.modele.categories : [];
   d.modele.lignes = Array.isArray(d.modele.lignes) ? d.modele.lignes : [];
@@ -39,6 +42,12 @@ export function migrer(brut) {
     for (const l of m.lignes) l.mouvements = Array.isArray(l.mouvements) ? l.mouvements : [];
   }
   d.mois.sort((a, b) => (a.cle < b.cle ? -1 : 1));
+  d.projets = Array.isArray(d.projets) ? d.projets : [];
+  for (const p of d.projets) {
+    p.postes = Array.isArray(p.postes) ? p.postes : [];
+    p.mois = Array.isArray(p.mois) ? p.mois : [];
+    if (!['apart', 'enveloppe', 'cote'].includes(p.mode)) p.mode = 'apart';
+  }
   if (d.derniereSauvegarde === undefined) d.derniereSauvegarde = null;
   return d;
 }
@@ -71,6 +80,17 @@ export function payeDateSuivant(d, cle) {
 }
 export function periodeDe(d, mois) {
   return periodeMois(mois.cle, mois.payeDate, payeDateSuivant(d, mois.cle));
+}
+
+/** Période d'un mois par sa clé (avec les jours de paye saisis à la main s'il existe). */
+export function periodeParCle(d, cle) {
+  const mois = trouverMois(d, cle);
+  return periodeMois(cle, mois ? mois.payeDate : null, payeDateSuivant(d, cle));
+}
+
+/** Parts des projets intégrés au mois (vide si aucun projet n'y est intégré). */
+export function projetsDuMois(d, cle, aujourdhui = aujourdhuiISO()) {
+  return projetsDuMoisCalc(d.projets || [], cle, (c) => periodeParCle(d, c), aujourdhui);
 }
 
 /** Mois proposé pour « Nouveau mois » : le suivant du dernier, ou celui dont la période contient aujourd'hui. */
@@ -149,6 +169,7 @@ export function lireImport(texte) {
     apercu: {
       nbMois: donnees.mois.length,
       nbLignesModele: donnees.modele.lignes.length,
+      nbProjets: donnees.projets.length,
       exporteLe: obj.exporteLe || null,
       dernierMois: dernier ? dernier.cle : null,
     },

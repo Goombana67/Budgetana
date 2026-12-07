@@ -1,5 +1,9 @@
 # Journal des versions
 
+## v1.7 — 07/12/2026
+- Nouvel onglet Projets : budgets à part (cadeaux, fête, vacances…) faits de postes à cocher ; à part par défaut, intégrables au choix en enveloppe ou mis de côté sur un ou plusieurs mois.
+- Le Modèle passe dans Réglages. Données au schéma 2 (ajout des projets, migration automatique).
+
 ## v1.6 — 07/12/2026
 - Frais : « Déjà débité » plus lisible (pastille grise, montant rouge) et montants du récapitulatif jamais coupés.
 - Modèle : Débits, Enveloppes et Paiements en plusieurs fois, chacun trié du plus gros au plus petit montant, avec total.
