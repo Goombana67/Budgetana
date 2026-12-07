@@ -338,6 +338,14 @@ function vueModele() {
   };
   return `<div class="entete"><h1>Modèle</h1><span class="doux montant">${fm(total)} / mois</span></div>
     <p class="doux petit">Sert à créer chaque nouveau mois. Le modifier ne change pas les mois déjà créés.</p>
+    <details class="carte" ${m.lignes.length ? '' : 'open'}><summary>Comment remplir le modèle ?</summary>
+      <p><strong>Une ligne = un mouvement sur votre relevé bancaire.</strong></p>
+      <ul class="etapes">
+        <li><strong>Débit unique</strong> : part en une fois, un jour précis (loyer, abonnement).</li>
+        <li><strong>Enveloppe</strong> : se dépense en plusieurs fois (courses, coiffeur).</li>
+        <li><strong>Sous-postes</strong> : le détail d'<em>un seul</em> débit qui paie plusieurs choses (virement compte joint = courses + électricité + assurance).</li>
+        <li><strong>Catégorie</strong> : un simple rangement avec sous-total. Deux prélèvements Free à des jours différents = deux lignes, rangées dans la catégorie « Free ».</li>
+      </ul></details>
     <h2>Lignes permanentes</h2>
     <div class="carte">${permanentes.length ? `<ul class="liste">${permanentes.map((l, i) => ligneModele(l, permanentes, i)).join('')}</ul>` : '<p class="doux">Aucune ligne.</p>'}
       <div class="boutons"><button data-action="ajouter-ligne-modele">+ Ligne</button></div></div>
@@ -345,6 +353,7 @@ function vueModele() {
     <div class="carte">${echelonnes.length ? `<ul class="liste">${echelonnes.map((l, i) => ligneModele(l, echelonnes, i)).join('')}</ul>` : '<p class="doux">Aucun paiement échelonné.</p>'}
       <div class="boutons"><button data-action="ajouter-ligne-modele" data-type="echelonne">+ Paiement échelonné</button></div></div>
     <h2>Catégories</h2>
+    <p class="doux petit">Rangement des lignes pour l'affichage, avec sous-total. Vous pouvez aussi en créer une directement depuis une ligne.</p>
     <div class="carte">${m.categories.length ? `<ul class="liste">${m.categories.map((c, i) => `<li>
         <div class="texte" data-action="renommer-categorie" data-id="${esc(c.id)}"><div>${esc(c.nom)}</div>
           <div class="doux petit">${m.lignes.filter((l) => l.categorieId === c.id).length} ligne(s)</div></div>
@@ -517,6 +526,13 @@ function marquerDebite(ligneId) {
 
 // ---------- Formulaire de ligne (modèle ou mois) ----------
 
+const AIDE_TYPE = {
+  debit: 'Part de votre compte en une seule fois, un jour précis (prélèvement ou virement). Ex. loyer, Free Internet.',
+  enveloppe: 'Budget dépensé en plusieurs fois dans le mois. Ex. courses, coiffeur.',
+  echelonne: 'Débit qui revient seulement pendant un nombre de mois donné, puis disparaît. Ex. achat payé en 3 fois.',
+};
+const NOUVELLE_CATEGORIE = '__nouvelle';
+
 function formulaireLigne(l, { contexte, categories }) {
   const type = l.type || 'debit';
   const sousPostes = l.sousPostes || [];
@@ -527,24 +543,28 @@ function formulaireLigne(l, { contexte, categories }) {
     <label for="l-libelle">Libellé</label>
     <input id="l-libelle" name="libelle" autocomplete="off" value="${esc(l.libelle || '')}" placeholder="ex. Loyer">
     ${typesPossibles.length > 1 ? `<label>Type</label><div class="segment x2">${typesPossibles.map((t) => `<label><input type="radio" name="type" value="${t}" ${t === type ? 'checked' : ''}><span>${C.TYPES[t]}</span></label>`).join('')}</div>`
-    : `<input type="hidden" name="type" value="${type}"><p class="aide">${C.TYPES[type]}${l.echeance ? ` · échéance ${l.echeance.numero}/${l.echeance.total}` : ''}</p>`}
+    : `<input type="hidden" name="type" value="${type}"><p class="aide"><strong>${C.TYPES[type]}</strong>${l.echeance ? ` · échéance ${l.echeance.numero}/${l.echeance.total}` : ''}</p>`}
+    <p class="aide" data-aide-type>${AIDE_TYPE[type]}</p>
     <div class="deux">
       <div><label for="l-prevu">${type === 'echelonne' ? 'Montant par échéance (€)' : 'Montant prévu (€)'}</label>
         <input id="l-prevu" name="prevu" inputmode="decimal" autocomplete="off" value="${l.prevu !== undefined ? esc(C.montantPourSaisie(l.prevu)) : ''}" ${sousPostes.length ? 'readonly' : ''}></div>
       <div><label for="l-jour">Jour de débit</label>
         <input id="l-jour" name="jour" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="facultatif" value="${l.jour || ''}"></div>
     </div>
-    <label for="l-cat">Catégorie</label>
+    <label for="l-cat">Catégorie (facultatif)</label>
     <select id="l-cat" name="categorieId"><option value="">Sans catégorie</option>
-      ${categories.map((c) => `<option value="${esc(c.id)}" ${c.id === l.categorieId ? 'selected' : ''}>${esc(c.nom)}</option>`).join('')}</select>
+      ${categories.map((c) => `<option value="${esc(c.id)}" ${c.id === l.categorieId ? 'selected' : ''}>${esc(c.nom)}</option>`).join('')}
+      <option value="${NOUVELLE_CATEGORIE}">+ Nouvelle catégorie…</option></select>
+    <input name="nouvelleCategorie" autocomplete="off" placeholder="Nom de la nouvelle catégorie" hidden style="margin-top:6px">
+    <p class="aide">Simple rangement pour l'affichage, avec un sous-total ; ne change aucun calcul. Ex. une catégorie « Free » qui regroupe Free Internet et Free Téléphone.</p>
     ${contexte === 'modele' && type === 'echelonne' ? `<div class="deux">
       <div><label for="l-nb">Nombre d'échéances</label><input id="l-nb" name="nbEcheances" inputmode="numeric" pattern="[0-9]*" value="${l.nbEcheances || ''}" placeholder="ex. 3"></div>
       <div><label for="l-depart">Premier mois</label><input id="l-depart" name="moisDepart" type="month" value="${esc(l.moisDepart || '')}"></div></div>` : ''}
     <div data-zone-sous-postes ${type === 'debit' ? '' : 'hidden'}>
-      <label>Sous-postes (facultatif)</label>
+      <label>Ce débit paie plusieurs choses ? Sous-postes (facultatif)</label>
+      <p class="aide">Pour <strong>un seul</strong> mouvement sur votre compte qui regroupe plusieurs dépenses. Ex. le virement vers le compte joint = courses + électricité + assurance. Le montant prévu devient leur somme.<br>Si les montants partent à des jours différents, créez plutôt une ligne par débit (et rangez-les dans une même catégorie).</p>
       <div data-sous-postes>${sousPostes.map((s) => htmlSousPoste(s)).join('')}</div>
-      <button type="button" class="petit-bouton" data-ajout-sous-poste>+ Sous-poste</button>
-      <p class="aide">S'il y a des sous-postes, le montant prévu est leur somme.</p>
+      <button type="button" class="petit-bouton" data-ajout-sous-poste style="margin-top:6px">+ Ajouter un sous-poste</button>
     </div>
     ${contexte === 'mois' && l.modeleId ? '<label class="case"><input type="checkbox" name="appliquerModele"> Appliquer aussi au modèle</label>' : ''}`;
 }
@@ -573,7 +593,13 @@ function brancherFormulaireLigne(form) {
   });
   form.addEventListener('input', (e) => { if (e.target.name === 'sp-montant') recalculer(); });
   form.addEventListener('change', (e) => {
+    if (e.target.name === 'categorieId') {
+      const champ = form.nouvelleCategorie;
+      champ.hidden = e.target.value !== NOUVELLE_CATEGORIE;
+      if (!champ.hidden) champ.focus();
+    }
     if (e.target.name === 'type') {
+      form.querySelector('[data-aide-type]').textContent = AIDE_TYPE[e.target.value];
       form.querySelector('[data-zone-sous-postes]').hidden = e.target.value !== 'debit';
       recalculer();
     }
@@ -605,6 +631,12 @@ function lireFormulaireLigne(f, contexte) {
     if (!Number.isInteger(jour) || jour < 1 || jour > 31) return { erreur: 'Le jour de débit va de 1 à 31.' };
   }
   const v = { libelle, type, prevu, jour, categorieId: f.categorieId.value || null, sousPostes };
+  let nouvelleCategorie = null;
+  if (v.categorieId === NOUVELLE_CATEGORIE) {
+    nouvelleCategorie = f.nouvelleCategorie.value.trim();
+    if (!nouvelleCategorie) return { erreur: 'Indiquez le nom de la nouvelle catégorie.' };
+    v.categorieId = null;
+  }
   if (contexte === 'modele' && type === 'echelonne') {
     const nb = Number(f.nbEcheances.value);
     if (!Number.isInteger(nb) || nb < 1 || nb > 120) return { erreur: 'Indiquez le nombre d\'échéances.' };
@@ -612,7 +644,7 @@ function lireFormulaireLigne(f, contexte) {
     v.nbEcheances = nb;
     v.moisDepart = f.moisDepart.value;
   }
-  return { valeurs: v };
+  return { valeurs: v, nouvelleCategorie };
 }
 
 function ouvrirLigneModele(id, typeNouveau = 'debit') {
@@ -628,6 +660,7 @@ function ouvrirLigneModele(id, typeNouveau = 'debit') {
         const r = lireFormulaireLigne(f, 'modele');
         if (r.erreur) return erreurFeuille(f, r.erreur);
         modifier((d) => {
+          if (r.nouvelleCategorie) r.valeurs.categorieId = ajouterCategorie(d.modele.categories, r.nouvelleCategorie);
           if (existante) Object.assign(existante, r.valeurs);
           else d.modele.lignes.push({ id: D.genId(), ordre: Math.max(-1, ...d.modele.lignes.map((x) => x.ordre ?? 0)) + 1, ...r.valeurs });
         });
@@ -660,6 +693,12 @@ function ouvrirLigneMois(id) {
         if (r.erreur) return erreurFeuille(f, r.erreur);
         const appliquer = f.appliquerModele && f.appliquerModele.checked;
         modifier((d) => {
+          if (r.nouvelleCategorie) {
+            r.valeurs.categorieId = ajouterCategorie(mois.categories, r.nouvelleCategorie);
+            if (appliquer && !d.modele.categories.some((c) => c.id === r.valeurs.categorieId)) {
+              d.modele.categories.push({ id: r.valeurs.categorieId, nom: r.nouvelleCategorie });
+            }
+          }
           if (existante) {
             Object.assign(existante, r.valeurs);
             if (appliquer) {
@@ -696,6 +735,15 @@ function ouvrirLigneMois(id) {
   } else {
     form.libelle.focus();
   }
+}
+
+/** Ajoute une catégorie (ou reprend celle qui porte déjà ce nom) et renvoie son identifiant. */
+function ajouterCategorie(categories, nom) {
+  const existante = categories.find((c) => c.nom.toLowerCase() === nom.toLowerCase());
+  if (existante) return existante.id;
+  const id = D.genId();
+  categories.push({ id, nom });
+  return id;
 }
 
 function deplacer(liste, element, sens) {

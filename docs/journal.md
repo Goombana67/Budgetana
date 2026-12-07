@@ -1,5 +1,9 @@
 # Journal des versions
 
+## v1.1 — 07/12/2026
+- Explications dans le formulaire de ligne et dans le Modèle : différence entre débit unique, enveloppe, sous-postes et catégorie.
+- Création d'une catégorie directement depuis le formulaire d'une ligne (« + Nouvelle catégorie… »).
+
 ## v1.0 — 07/12/2026
 - Première version : accueil (solde attendu, loisirs du mois et de la semaine, reste prévu, « À vérifier », derniers mouvements), saisie rapide, frais du mois, loisirs par semaine avec report des dépassements, modèle, historique avec bilan, réglages.
 - Installation sur l'écran d'accueil, fonctionnement hors ligne, sauvegarde et restauration en fichier JSON.
