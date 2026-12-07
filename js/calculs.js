@@ -547,6 +547,12 @@ export function bilanMois(mois, projets = []) {
 
 // ---------- Sauvegarde ----------
 
+/** Le modèle a-t-il changé depuis la dernière sauvegarde exportée ? */
+export function modeleASauvegarder({ modeleModifieLe, derniereSauvegarde }) {
+  if (!modeleModifieLe) return false;
+  return !derniereSauvegarde || modeleModifieLe > derniereSauvegarde;
+}
+
 /** Rappel de sauvegarde : aucune sauvegarde, plus de 30 jours, ou mois créé depuis. */
 export function rappelSauvegarde({ derniereSauvegarde, dernierMoisCreeLe, aDesDonnees }, maintenant) {
   if (!aDesDonnees) return false;

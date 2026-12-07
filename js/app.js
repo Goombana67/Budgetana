@@ -27,9 +27,15 @@ function sauver() {
   }
 }
 function modifier(fn) {
+  const modeleAvant = JSON.stringify(donnees.modele);
   fn(donnees);
+  // Toute modification du modèle est datée, pour rappeler d'en exporter une sauvegarde.
+  if (JSON.stringify(donnees.modele) !== modeleAvant) donnees.modeleModifieLe = new Date().toISOString();
   sauver();
   rendre();
+}
+function modeleASauvegarder() {
+  return C.modeleASauvegarder(donnees);
 }
 function ecranCourant() {
   const h = location.hash.replace('#', '');
@@ -145,6 +151,7 @@ function rendre() {
 let majDisponible = null;
 function rappelSauvegardeActif() {
   const dernier = D.moisEnCours(donnees);
+  if (modeleASauvegarder()) return true;
   return C.rappelSauvegarde({
     derniereSauvegarde: donnees.derniereSauvegarde,
     dernierMoisCreeLe: dernier ? dernier.creeLe : null,
@@ -461,6 +468,8 @@ function vueModele() {
       <span class="chevron" aria-hidden="true"></span></div>`;
   };
   return `<a class="retour" href="#reglages">Réglages</a>
+    ${modeleASauvegarder() ? `<div class="bandeau rappel-modele"><span><strong>Modèle modifié.</strong> Sauvegardez-le pour ne pas le perdre.</span>
+      <button class="petit-bouton principal" data-action="exporter">Sauvegarder</button></div>` : ''}
     <header class="titre-ecran"><h1>Modèle</h1>
       <p>La base de chaque nouveau mois : <strong class="chiffres">${fm(total)}</strong> de frais permanents</p></header>
     <details class="groupe pad" ${m.lignes.length ? '' : 'open'}><summary>Comment remplir le modèle ?</summary>
@@ -772,7 +781,8 @@ function carteModele() {
   return `<a class="carte-modele" href="#modele">
       <span class="carte-modele-tete">
         <span class="carte-modele-icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8.5 8.5h7M8.5 12h7M8.5 15.5h4.5"/></svg></span>
-        <span class="carte-modele-texte"><strong>Modèle des mois</strong><small>La base copiée dans chaque nouveau mois</small></span>
+        <span class="carte-modele-texte"><strong>Modèle des mois</strong><small>La base copiée dans chaque nouveau mois</small>
+          ${modeleASauvegarder() ? '<span class="badge orange">modifié, à sauvegarder</span>' : ''}</span>
         <span class="chevron" aria-hidden="true"></span>
       </span>
       ${nb ? `<span class="carte-modele-chiffres">
@@ -790,7 +800,7 @@ function vueReglages() {
   const nbMvts = C.somme(donnees.mois, (m) => C.mouvementsDuMois(m).length);
   const rappel = rappelSauvegardeActif();
   return `<header class="titre-ecran"><h1>Réglages</h1></header>
-    ${rappel ? `<div class="bandeau"><span>${donnees.derniereSauvegarde ? 'Votre dernière sauvegarde date d\'avant le dernier mois créé ou de plus de 30 jours.' : 'Aucune sauvegarde pour l\'instant.'}</span></div>` : ''}
+    ${rappel ? `<div class="bandeau"><span>${modeleASauvegarder() ? 'Votre modèle a changé depuis la dernière sauvegarde.' : (donnees.derniereSauvegarde ? 'Votre dernière sauvegarde date d\'avant le dernier mois créé ou de plus de 30 jours.' : 'Aucune sauvegarde pour l\'instant.')}</span></div>` : ''}
     <h2 class="titre-section">Paramétrage</h2>
     ${carteModele()}
     <h2 class="titre-section">Sauvegarde</h2>
@@ -1413,7 +1423,29 @@ $('#fichier-import').addEventListener('change', (e) => {
   const fichier = e.target.files && e.target.files[0];
   if (fichier) importerFichier(fichier);
 });
-window.addEventListener('hashchange', () => { fermerFeuilles(); rendre(); window.scrollTo(0, 0); });
+let ecranPrecedent = ecranCourant();
+window.addEventListener('hashchange', () => {
+  fermerFeuilles();
+  rendre();
+  window.scrollTo(0, 0);
+  const quitteModele = ecranPrecedent === 'modele' && ecranCourant() !== 'modele';
+  ecranPrecedent = ecranCourant();
+  if (quitteModele) proposerSauvegardeModele();
+});
+
+/** En quittant le Modèle après l'avoir changé : proposer une fois d'exporter une sauvegarde. */
+function proposerSauvegardeModele() {
+  if (!modeleASauvegarder() || etat.modelePropose === donnees.modeleModifieLe) return;
+  etat.modelePropose = donnees.modeleModifieLe;
+  const form = feuille('Sauvegardez votre modèle', `
+    <div class="alerte-sauvegarde"><span class="carte-modele-icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 9.5a4 4 0 0 1-.5 8.5zM12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg></span>
+      <p>Votre <strong>modèle des mois</strong> vient de changer. C'est la base de tous vos mois et le plus long à remplir.</p></div>
+    <p>Exportez une sauvegarde et rangez-la hors du téléphone : choisissez <strong>Enregistrer dans Fichiers</strong>, puis <strong>iCloud Drive</strong> (ou Google Drive). Vous pourrez tout restaurer en cas de perte, de changement de téléphone ou de problème avec l'appli.</p>`, {
+    texteValider: 'Sauvegarder',
+    onValider: () => { exporter(); return true; },
+  });
+  form.querySelector('[data-fermer]').textContent = 'Plus tard';
+}
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') rendre(); });
 
 // ---------- Démarrage ----------

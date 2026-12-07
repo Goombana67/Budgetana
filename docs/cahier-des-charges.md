@@ -1,5 +1,5 @@
 # Cahier des charges — Budget
-Version 1.7.1 — 07/12/2026
+Version 1.8 — 07/12/2026
 
 ## 1. Objectif
 Remplacer un tableau Google Sheets de suivi mensuel. À l'ouverture, l'utilisateur voit en un coup d'œil ce qui doit apparaître sur son compte bancaire et ce qui lui reste en loisirs (sur le mois et sur la semaine), pour comparer avec son appli bancaire. Quand les chiffres ne concordent pas, il consulte ses derniers mouvements et les prélèvements attendus pour trouver l'écart.
@@ -77,6 +77,9 @@ Les données restent uniquement sur le téléphone.
 - Export de toutes les données dans un fichier JSON daté, via la feuille de partage d'iOS quand elle est disponible, sinon par téléchargement.
 - Import avec aperçu (nombre de mois, date de l'export) et confirmation, car il remplace les données actuelles.
 - Rappel dans l'écran Réglages uniquement si aucune sauvegarde n'a été faite depuis 30 jours ou depuis la création du dernier mois.
+- Modèle : chaque modification du modèle est datée. Tant qu'aucune sauvegarde n'a été exportée depuis :
+  - un bandeau « Modèle modifié » avec un bouton « Sauvegarder » s'affiche en haut du Modèle, et la carte du Modèle dans Réglages porte la mention « modifié, à sauvegarder » ;
+  - en quittant le Modèle, une fenêtre propose une fois d'exporter la sauvegarde et de la ranger hors du téléphone (Fichiers → iCloud Drive ou Google Drive), avec « Plus tard » ; elle ne revient qu'après une nouvelle modification.
 
 ## 9. Hors périmètre de la v1
 Graphiques et statistiques, synchronisation entre appareils, connexion bancaire, plusieurs utilisateurs.

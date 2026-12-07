@@ -20,6 +20,7 @@ export function donneesVides() {
     mois: [],
     projets: [],
     derniereSauvegarde: null,
+    modeleModifieLe: null,
   };
 }
 
@@ -49,6 +50,7 @@ export function migrer(brut) {
     if (!['apart', 'enveloppe', 'cote'].includes(p.mode)) p.mode = 'apart';
   }
   if (d.derniereSauvegarde === undefined) d.derniereSauvegarde = null;
+  if (d.modeleModifieLe === undefined) d.modeleModifieLe = null;
   return d;
 }
 

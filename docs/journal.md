@@ -1,5 +1,8 @@
 # Journal des versions
 
+## v1.8 — 07/12/2026
+- Rappel de sauvegarde du Modèle : bandeau dans le Modèle, mention sur sa carte dans Réglages, et fenêtre « Sauvegardez votre modèle » en quittant le Modèle après une modification.
+
 ## v1.7.1 — 07/12/2026
 - Réglages : carte « Modèle des mois » mise en avant, avec ses totaux (plus de texte souligné).
 

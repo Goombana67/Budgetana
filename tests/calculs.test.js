@@ -384,3 +384,10 @@ test('aperçu d\'un nouveau mois avec un projet intégré', () => {
   assert.equal(a.misDeCote, e(100));
   assert.equal(a.restePrevu, e(2000 - 900 - 400 - 100));
 });
+
+test('rappel de sauvegarde du modèle', () => {
+  assert.equal(C.modeleASauvegarder({ modeleModifieLe: null, derniereSauvegarde: null }), false);
+  assert.equal(C.modeleASauvegarder({ modeleModifieLe: '2026-12-07T10:00:00.000Z', derniereSauvegarde: null }), true);
+  assert.equal(C.modeleASauvegarder({ modeleModifieLe: '2026-12-07T10:00:00.000Z', derniereSauvegarde: '2026-12-07T09:00:00.000Z' }), true);
+  assert.equal(C.modeleASauvegarder({ modeleModifieLe: '2026-12-07T10:00:00.000Z', derniereSauvegarde: '2026-12-07T11:00:00.000Z' }), false);
+});
