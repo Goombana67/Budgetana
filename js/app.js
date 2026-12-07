@@ -882,23 +882,43 @@ function ouvrirCategorie(id) {
 
 // ---------- Mois : création et paramètres ----------
 
+function htmlApercuMois(cle, payeTexte, loisirsTexte) {
+  if (!/^\d{4}-\d{2}$/.test(cle)) return '';
+  const paye = C.parseMontant(payeTexte) || 0;
+  const loisirs = C.parseMontant(loisirsTexte) || 0;
+  const a = C.apercuNouveauMois(donnees.modele, cle, paye, loisirs);
+  const part = (v) => (paye > 0 ? Math.max(0, Math.min(100, (v / paye) * 100)) : 0);
+  const pf = part(a.fraisPrevus);
+  const pl = Math.min(part(loisirs), 100 - pf);
+  const pr = a.restePrevu > 0 ? Math.max(0, 100 - pf - pl) : 0;
+  return `<div class="apercu">
+      <div class="apercu-barre" aria-hidden="true"><span class="b-frais" style="width:${pf}%"></span><span class="b-loisirs" style="width:${pl}%"></span><span class="b-reste" style="width:${pr}%"></span></div>
+      <div class="apercu-ligne"><span><i class="point b-frais"></i>Frais prévus <small>${a.nbLignes} ligne${a.nbLignes > 1 ? 's' : ''}</small></span><span class="chiffres">${fm(a.fraisPrevus)}</span></div>
+      ${a.echeances.length ? `<div class="apercu-detail">dont paiement${a.echeances.length > 1 ? 's' : ''} en plusieurs fois :
+        ${a.echeances.map((x) => `<div class="rangee"><span>${esc(x.libelle)}, échéance ${x.numero}/${x.total}</span><span class="chiffres">${fm(x.prevu)}</span></div>`).join('')}</div>`
+    : '<div class="apercu-detail">Aucun paiement en plusieurs fois ce mois-ci.</div>'}
+      <div class="apercu-ligne"><span><i class="point b-loisirs"></i>Loisirs</span><span class="chiffres">${fm(loisirs)}</span></div>
+      <div class="apercu-detail">soit <strong class="chiffres">${fm(a.loisirsParSemaine)}</strong> par semaine sur ${a.nbSemaines} semaines</div>
+      <div class="apercu-total${a.restePrevu < 0 ? ' negatif' : ''}"><span><i class="point b-reste"></i>Reste prévu</span><strong class="chiffres" data-test="apercu-reste">${fm(a.restePrevu)}</strong></div>
+      ${a.restePrevu < 0 ? '<p class="aide negatif">Les frais et les loisirs dépassent la paye.</p>' : ''}
+      <p class="aide">Période du ${C.formatDateCourte(a.periode.debut)} au ${C.formatDateCourte(C.ajouterJours(a.periode.fin, -1))}.</p>
+    </div>`;
+}
+
 function ouvrirNouveauMois() {
   const cleDefaut = D.cleProposee(donnees);
   const v = D.valeursProposees(donnees);
-  const apercu = (cle) => {
-    if (!/^\d{4}-\d{2}$/.test(cle)) return '';
-    const lignes = C.lignesPourMois(donnees.modele, cle, () => '');
-    const ech = lignes.filter((l) => l.echeance).length;
-    const p = C.periodeMois(cle);
-    return `${lignes.length} ligne(s) du modèle seront copiées${ech ? `, dont ${ech} échéance(s)` : ''}.
-      Période du ${C.formatDateCourte(p.debut)} au ${C.formatDateCourte(C.ajouterJours(p.fin, -1))} · ${C.decouperSemaines(p.debut, p.fin).semaines.length} semaines.`;
-  };
   const enCours = D.moisEnCours(donnees);
+  const payeDefaut = v.paye ? C.montantPourSaisie(v.paye) : '';
+  const loisirsDefaut = v.loisirsBudget ? C.montantPourSaisie(v.loisirsBudget) : '';
   const form = feuille('Nouveau mois', `
     <label for="n-cle">Mois</label><input id="n-cle" name="cle" type="month" value="${esc(cleDefaut)}">
-    <label for="n-paye">Paye (€)</label><input id="n-paye" name="paye" inputmode="decimal" autocomplete="off" value="${v.paye ? esc(C.montantPourSaisie(v.paye)) : ''}" placeholder="0,00">
-    <label for="n-loisirs">Budget loisirs (€)</label><input id="n-loisirs" name="loisirs" inputmode="decimal" autocomplete="off" value="${v.loisirsBudget ? esc(C.montantPourSaisie(v.loisirsBudget)) : ''}" placeholder="0,00">
-    <p class="aide" data-apercu>${apercu(cleDefaut)}</p>
+    <div class="deux">
+      <div><label for="n-paye">Paye (€)</label><input id="n-paye" name="paye" inputmode="decimal" autocomplete="off" value="${esc(payeDefaut)}" placeholder="0,00"></div>
+      <div><label for="n-loisirs">Budget loisirs (€)</label><input id="n-loisirs" name="loisirs" inputmode="decimal" autocomplete="off" value="${esc(loisirsDefaut)}" placeholder="0,00"></div>
+    </div>
+    <h3 class="titre-section">Votre mois en un coup d'œil</h3>
+    <div data-apercu>${htmlApercuMois(cleDefaut, payeDefaut, loisirsDefaut)}</div>
     ${enCours ? `<p class="aide">${esc(C.libelleMois(enCours.cle))} sera clôturé et son bilan affiché.</p>` : ''}`, {
     texteValider: 'Créer le mois',
     onValider: (f) => {
@@ -921,7 +941,12 @@ function ouvrirNouveauMois() {
       return true;
     },
   });
-  form.cle.addEventListener('change', () => { form.querySelector('[data-apercu]').textContent = apercu(form.cle.value).replace(/\s+/g, ' '); });
+  const majApercu = () => {
+    form.querySelector('[data-apercu]').innerHTML = htmlApercuMois(form.cle.value, form.paye.value, form.loisirs.value);
+  };
+  form.cle.addEventListener('change', majApercu);
+  form.paye.addEventListener('input', majApercu);
+  form.loisirs.addEventListener('input', majApercu);
 }
 
 function ouvrirParametresMois() {

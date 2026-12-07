@@ -260,3 +260,21 @@ input[type="date"], input[type="month"] { -webkit-appearance: none; appearance: 
   font-size: 14px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s; max-width: 90%;
 }
 #toast.visible { opacity: 1; }
+
+/* Aperçu d'un nouveau mois */
+.apercu { background: var(--surface); border-radius: var(--rayon); padding: 14px 16px; }
+.apercu-barre { display: flex; height: 12px; border-radius: 99px; overflow: hidden; background: var(--trait); margin-bottom: 12px; }
+.apercu-barre span { display: block; height: 100%; transition: width .2s; }
+.b-frais { background: var(--encre); }
+.b-loisirs { background: var(--cobalt); }
+.b-reste { background: var(--vert); }
+.point { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }
+.apercu-ligne, .apercu-total { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 6px 0; font-size: 16px; }
+.apercu-ligne small { margin-left: 4px; }
+.apercu-detail { font-size: 14px; color: var(--doux); padding: 0 0 6px 18px; }
+.apercu-detail .rangee { margin-top: 4px; }
+.apercu-detail strong { color: var(--encre); }
+.apercu-total { border-top: 1px solid var(--trait); margin-top: 6px; padding-top: 12px; font-weight: 600; }
+.apercu-total strong { font-size: 24px; font-weight: 700; }
+.apercu-total.negatif strong { color: var(--rouge); }
+@media (prefers-reduced-motion: reduce) { .apercu-barre span { transition: none; } }

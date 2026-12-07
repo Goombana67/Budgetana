@@ -1,5 +1,8 @@
 # Journal des versions
 
+## v1.3 — 07/12/2026
+- Nouveau mois : aperçu en direct des frais prévus (dont paiements en plusieurs fois), des loisirs par semaine et du reste prévu, avec une barre de répartition de la paye.
+
 ## v1.2 — 07/12/2026
 - Nouveau visuel (bleu marine et cobalt, listes façon iOS) ; Frais réorganisé : à débiter en haut par jour, enveloppes, puis déjà débité en bas ; détail d'une ligne au toucher.
 - Accueil : composition du solde attendu (frais restants + loisirs). Rappel de sauvegarde seulement dans Réglages.

@@ -256,3 +256,22 @@ test('écran Frais : débits à venir triés par jour, débités en bas', () => 
   // Les trois parties redonnent les frais restants du solde attendu.
   assert.equal(s.totalADebiter + s.restantEnveloppes + s.ecartDebites, C.montantsMois(m).fraisRestants);
 });
+
+test('aperçu d\'un nouveau mois : frais, échéances, reste prévu, loisirs par semaine', () => {
+  const modele = {
+    lignes: [
+      { id: 'a', libelle: 'Loyer', type: 'debit', prevu: e(700), ordre: 0 },
+      { id: 'b', libelle: 'Courses', type: 'enveloppe', prevu: e(200), ordre: 1 },
+      { id: 'c', libelle: 'Télé', type: 'echelonne', prevu: e(150), ordre: 2, nbEcheances: 3, moisDepart: '2026-11' },
+    ],
+  };
+  const a = C.apercuNouveauMois(modele, '2026-12', e(2500), e(600));
+  assert.equal(a.fraisPrevus, e(1050));
+  assert.deepEqual(a.echeances, [{ libelle: 'Télé', prevu: e(150), numero: 2, total: 3 }]);
+  assert.equal(a.restePrevu, e(2500 - 1050 - 600));
+  assert.equal(a.nbSemaines, 4);
+  assert.equal(a.loisirsParSemaine, e(150));
+  const fev = C.apercuNouveauMois(modele, '2027-02', e(1000), e(500));
+  assert.equal(fev.echeances.length, 0);
+  assert.equal(fev.restePrevu, e(1000 - 900 - 500)); // négatif : à corriger avant de créer
+});

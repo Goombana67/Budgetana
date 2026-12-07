@@ -388,6 +388,30 @@ export function etatLoisirs(mois, payeDateSuivant, aujourdhui) {
   };
 }
 
+// ---------- Aperçu d'un nouveau mois ----------
+
+/**
+ * Ce que donnera un mois avant de le créer : frais prévus copiés du modèle (dont les
+ * paiements échelonnés du mois), reste prévu, et budget loisirs par semaine.
+ */
+export function apercuNouveauMois(modele, cle, paye, loisirsBudget) {
+  const lignes = lignesPourMois(modele, cle, () => '');
+  const fraisPrevus = somme(lignes, (l) => l.prevu);
+  const periode = periodeMois(cle);
+  const { semaines } = decouperSemaines(periode.debut, periode.fin);
+  const loisirs = Math.max(0, loisirsBudget || 0);
+  return {
+    periode,
+    nbLignes: lignes.length,
+    fraisPrevus,
+    echeances: lignes.filter((l) => l.echeance)
+      .map((l) => ({ libelle: l.libelle, prevu: l.prevu, numero: l.echeance.numero, total: l.echeance.total })),
+    restePrevu: (paye || 0) - fraisPrevus - loisirs,
+    nbSemaines: semaines.length,
+    loisirsParSemaine: budgetsSemaines(loisirs, semaines.length, [])[0].base,
+  };
+}
+
 // ---------- Bilan ----------
 
 export function bilanMois(mois) {

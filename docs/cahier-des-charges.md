@@ -1,5 +1,5 @@
 # Cahier des charges — Budget
-Version 1.2 — 07/12/2026
+Version 1.3 — 07/12/2026
 
 ## 1. Objectif
 Remplacer un tableau Google Sheets de suivi mensuel. À l'ouverture, l'utilisateur voit en un coup d'œil ce qui doit apparaître sur son compte bancaire et ce qui lui reste en loisirs (sur le mois et sur la semaine), pour comparer avec son appli bancaire. Quand les chiffres ne concordent pas, il consulte ses derniers mouvements et les prélèvements attendus pour trouver l'écart.
@@ -23,6 +23,7 @@ Chaque ligne a : libellé, type, montant prévu, catégorie (facultative), jour 
 
 ## 4. Mois
 - « Nouveau mois » crée le mois à partir du modèle. L'utilisateur saisit la paye et le budget loisirs, préremplis avec les valeurs du mois précédent.
+- Avant la création, un aperçu se met à jour pendant la saisie : frais prévus du modèle pour ce mois (dont les paiements échelonnés, avec leur échéance), budget loisirs et son montant par semaine, reste prévu, et une barre qui montre la part de la paye prise par les frais, les loisirs et le reste.
 - Les lignes sont copiées dans le mois : modifier le modèle ensuite ne change pas les mois existants.
 - Dans un mois, on peut ajouter une ligne pour ce mois seulement, modifier ou retirer une ligne. Quand on modifie une ligne issue du modèle, proposer « Appliquer aussi au modèle ».
 - Quand on ajoute une ligne au modèle alors qu'un mois est en cours, proposer « Ajouter aussi à [mois en cours] » (coché par défaut).
