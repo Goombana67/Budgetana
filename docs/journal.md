@@ -1,5 +1,9 @@
 # Journal des versions
 
+## v1.5 — 07/12/2026
+- Frais en couleurs : à débiter en orange, enveloppes en vert (rouge à 0), déjà débité en rouge avec « − ». « Frais restants » sur l'Accueil.
+- Modèle, Mois, bilan et Réglages redessinés en listes ; mode « Réordonner » dans le Modèle.
+
 ## v1.4 — 07/12/2026
 - Accueil plus lisible : « Votre compte devrait afficher » avec frais pas encore payés et loisirs restants, tuiles semaine et mois, reste prévu en vert (+), dépenses en rouge (−).
 - Loisirs : résumé du mois, semaine en cours entièrement encadrée, semaines à venir atténuées, report de dépassement expliqué.

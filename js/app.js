@@ -11,7 +11,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
 const cls = (cents) => (cents < 0 ? ' negatif' : '');
 
 let donnees = D.charger();
-const etat = { moisVu: null };
+const etat = { moisVu: null, reordonner: false };
 const ECRANS = ['accueil', 'frais', 'loisirs', 'modele', 'historique', 'reglages'];
 
 // ---------- Outils ----------
@@ -119,6 +119,7 @@ function confirmer(message, texteBouton = 'Supprimer') {
 function rendre() {
   const ecran = ecranCourant();
   if (ecran === 'accueil' || ecran === 'modele' || ecran === 'reglages') etat.moisVu = null;
+  if (ecran !== 'modele') etat.reordonner = false;
   document.querySelectorAll('.onglets a').forEach((a) => a.classList.toggle('actif', a.dataset.onglet === ecran));
   rendreBandeaux();
   const vue = $('#vue');
@@ -172,9 +173,11 @@ function ligneMouvement(m, { avecDestination = true } = {}) {
 
 // ---------- Accueil ----------
 
-function jauge(depense, budget) {
+function jauge(depense, budget, couleur = '') {
   const pct = budget > 0 ? Math.min(100, Math.max(0, Math.round((depense / budget) * 100))) : (depense > 0 ? 100 : 0);
-  return `<div class="jauge${depense > budget ? ' depasse' : ''}"><span style="width:${pct}%"></span></div>`;
+  // Jauge verte (enveloppe) : rouge dès qu'il ne reste plus rien ; sinon rouge en cas de dépassement.
+  const depasse = couleur === 'vert' ? depense > 0 && depense >= budget : depense > budget;
+  return `<div class="jauge ${couleur}${depasse ? ' depasse' : ''}"><span style="width:${pct}%"></span></div>`;
 }
 
 function vueAccueil() {
@@ -209,7 +212,7 @@ function vueAccueil() {
       <p class="hero-libelle">Votre compte devrait afficher</p>
       <p class="hero-montant chiffres" data-test="solde">${fm(t.soldeAttendu)}</p>
       <div class="hero-detail">
-        <a href="#frais"><span>Frais pas encore payés</span><strong class="chiffres">${fm(t.fraisRestants)}</strong></a>
+        <a href="#frais"><span>Frais restants</span><strong class="chiffres">${fm(t.fraisRestants)}</strong></a>
         <a href="#loisirs"><span>Loisirs restants</span><strong class="chiffres">${fm(t.loisirsRestants)}</strong></a>
       </div>
     </section>
@@ -232,12 +235,12 @@ function vueAccueil() {
     <div class="groupe"><div class="cellule">
       <span class="cellule-texte"><span>Reste prévu</span><small>à mettre de côté ce mois-ci</small></span>
       <strong class="chiffres ${t.restePrevu >= 0 ? 'positif' : 'negatif'}" data-test="reste-prevu">${t.restePrevu > 0 ? '+' : ''}${fm(t.restePrevu)}</strong></div></div>
-    ${verif.length ? `<h2 class="titre-section alerte-texte">À vérifier <span class="compte alerte">${verif.length}</span></h2>
+    ${verif.length ? `<h2 class="titre-section orange-texte">À vérifier <span class="compte orange">${verif.length}</span></h2>
       <p class="aide marge">Ces débits auraient déjà dû passer. Touchez le rond s'ils sont sur votre compte.</p>
       <div class="groupe" style="margin-top:8px">${verif.map((v) => `<div class="cellule">
-        <span class="pastille alerte">${Number(v.date.slice(8))}</span>
+        <span class="pastille orange plein">${Number(v.date.slice(8))}</span>
         <span class="cellule-texte"><span>${esc(v.ligne.libelle)}</span><small>prévu le ${C.formatDateLongue(v.date).slice(0, -5)}</small></span>
-        <span class="chiffres">${fm(v.ligne.prevu)}</span>
+        <span class="chiffres orange-texte">${fm(v.ligne.prevu)}</span>
         <button class="coche" data-action="debite" data-ligne="${esc(v.ligne.id)}" aria-label="Marquer ${esc(v.ligne.libelle)} comme débité"></button></div>`).join('')}</div>` : ''}
     <h2 class="titre-section">Dernières dépenses</h2>
     <div class="groupe">${derniers.length
@@ -270,10 +273,10 @@ function vueFrais() {
     const enRetard = date && auj > date;
     const sous = sousTexteLigne(mois, l);
     return `<div class="cellule" data-test-ligne="${esc(l.libelle)}">
-      <span class="pastille${enRetard ? ' alerte' : ''}" aria-label="${l.jour ? `le ${l.jour}` : 'sans date'}">${l.jour || '·'}</span>
+      <span class="pastille orange${enRetard ? ' plein' : ''}" aria-label="${l.jour ? `le ${l.jour}` : 'sans date'}">${l.jour || '·'}</span>
       <button class="cellule-texte lien" data-action="detail-ligne" data-ligne="${esc(l.id)}"><span>${esc(l.libelle)}</span>
         <small>${l.jour ? `le ${l.jour}` : 'sans date'}${sous ? `, ${sous}` : ''}</small></button>
-      <span class="chiffres">${fm(C.restantLigne(l))}</span>
+      <span class="chiffres orange-texte">${fm(C.restantLigne(l))}</span>
       <button class="coche" data-action="debite" data-ligne="${esc(l.id)}" aria-label="Marquer ${esc(l.libelle)} comme débité"></button>
     </div>`;
   };
@@ -283,8 +286,8 @@ function vueFrais() {
     return `<div class="cellule enveloppe" data-test-ligne="${esc(l.libelle)}">
       <button class="cellule-texte lien" data-action="detail-ligne" data-ligne="${esc(l.id)}"><span>${esc(l.libelle)}</span>
         <small>${fm(dep)} dépensés sur ${fm(l.prevu)}${sousTexteLigne(mois, l) ? `, ${sousTexteLigne(mois, l)}` : ''}</small>
-        ${jauge(dep, l.prevu)}</button>
-      <span class="chiffres${cls(rest)}">${fm(rest)}</span>
+        ${jauge(dep, l.prevu, 'vert')}</button>
+      <span class="chiffres ${rest > 0 ? 'positif' : 'negatif'}">${fm(rest)}</span>
       <button class="plus-petit" data-action="ajouter-mouvement" data-ligne="${esc(l.id)}" aria-label="Ajouter une dépense à ${esc(l.libelle)}">+</button>
     </div>`;
   };
@@ -296,24 +299,24 @@ function vueFrais() {
       <span class="pastille fait" aria-hidden="true"></span>
       <button class="cellule-texte lien" data-action="detail-ligne" data-ligne="${esc(l.id)}"><span>${esc(l.libelle)}</span>
         <small>débité le ${C.formatDateCourte(dates[dates.length - 1])}${rest !== 0 ? `, ${rest < 0 ? 'dépassement' : 'reste'} ${fm(Math.abs(rest))}` : ''}</small></button>
-      <span class="chiffres">${fm(dep)}</span>
+      ${montantMoins(dep)}
     </div>`;
   };
 
   return `${enteteMois(mois, 'Frais')}
     <div class="recap">
-      <div><span>À débiter</span><strong class="chiffres">${fm(s.totalADebiter)}</strong></div>
-      <div><span>Enveloppes</span><strong class="chiffres${cls(s.restantEnveloppes)}">${fm(s.restantEnveloppes)}</strong></div>
-      <div><span>Déjà débité</span><strong class="chiffres">${fm(s.totalDebite)}</strong></div>
+      <div><span>À débiter</span><strong class="chiffres orange-texte">${fm(s.totalADebiter)}</strong></div>
+      <div><span>Enveloppes</span><strong class="chiffres ${s.restantEnveloppes > 0 ? 'positif' : 'negatif'}">${fm(s.restantEnveloppes)}</strong></div>
+      <div><span>Déjà débité</span><strong class="chiffres depense">${s.totalDebite > 0 ? '−' : ''}${fm(s.totalDebite)}</strong></div>
     </div>
-    ${s.aDebiter.length ? `<h2 class="titre-section">À débiter <span class="compte">${s.aDebiter.length}</span></h2>
+    ${s.aDebiter.length ? `<h2 class="titre-section orange-texte">À débiter <span class="compte orange">${s.aDebiter.length}</span></h2>
       <div class="groupe">${s.aDebiter.map(ligneADebiter).join('')}</div>
       <p class="aide marge">Touchez le rond quand le débit apparaît sur votre compte.</p>` : ''}
-    ${s.enveloppes.length ? `<h2 class="titre-section">Enveloppes</h2><div class="groupe">${s.enveloppes.map(ligneEnveloppe).join('')}</div>` : ''}
-    ${s.debites.length ? `<h2 class="titre-section">Déjà débité <span class="compte">${s.debites.length}</span></h2>
+    ${s.enveloppes.length ? `<h2 class="titre-section vert-texte">Enveloppes <span class="compte vert">${s.enveloppes.length}</span></h2><div class="groupe">${s.enveloppes.map(ligneEnveloppe).join('')}</div>` : ''}
+    ${s.debites.length ? `<h2 class="titre-section rouge-texte">Déjà débité <span class="compte rouge">${s.debites.length}</span></h2>
       <div class="groupe">${s.debites.map(ligneDebitee).join('')}</div>` : ''}
     ${mois.lignes.length ? '' : '<div class="groupe"><p class="vide">Aucune ligne ce mois-ci.</p></div>'}
-    <div class="boutons"><button data-action="ajouter-ligne-mois">+ Ajouter une ligne pour ce mois</button></div>
+    <div class="groupe"><button class="cellule lien-action" data-action="ajouter-ligne-mois">+ Ajouter une ligne pour ce mois</button></div>
     ${groupes.length ? `<details class="groupe pad"><summary>Sous-totaux par catégorie</summary>
       ${groupes.map((g) => `<div class="rangee"><span>${esc(g.categorie ? g.categorie.nom : 'Sans catégorie')}</span>
         <span class="chiffres doux">${fm(g.prevu)} prévus, reste <span class="${cls(g.restant)}">${fm(g.restant)}</span></span></div>`).join('')}</details>` : ''}
@@ -322,7 +325,7 @@ function vueFrais() {
       <div class="cellule"><span class="cellule-texte">Paye</span><strong class="chiffres">${fm(t.paye)}</strong></div>
       <div class="cellule"><span class="cellule-texte">Frais prévus</span><strong class="chiffres">${fm(t.fraisPrevus)}</strong></div>
       <div class="cellule"><span class="cellule-texte">Budget loisirs</span><strong class="chiffres">${fm(t.loisirsBudget)}</strong></div>
-      <div class="cellule"><span class="cellule-texte">Reste prévu</span><strong class="chiffres${cls(t.restePrevu)}">${fm(t.restePrevu)}</strong></div>
+      <div class="cellule"><span class="cellule-texte">Reste prévu</span><strong class="chiffres ${t.restePrevu >= 0 ? 'positif' : 'negatif'}">${t.restePrevu > 0 ? '+' : ''}${fm(t.restePrevu)}</strong></div>
       <button class="cellule lien-action" data-action="parametres-mois">Modifier la paye, les loisirs ou les dates</button>
     </div>`;
 }
@@ -406,6 +409,12 @@ function vueLoisirs() {
 
 // ---------- Modèle ----------
 
+function boutonsOrdre(action, attr, id, i, n) {
+  return `<span class="ordre">
+    <button class="fleche" aria-label="Monter" data-action="${action}" ${attr}="${esc(id)}" data-sens="-1" ${i === 0 ? 'disabled' : ''}></button>
+    <button class="fleche bas" aria-label="Descendre" data-action="${action}" ${attr}="${esc(id)}" data-sens="1" ${i === n - 1 ? 'disabled' : ''}></button></span>`;
+}
+
 function vueModele() {
   const m = donnees.modele;
   const lignes = [...m.lignes].sort((a, b) => (a.ordre ?? 0) - (b.ordre ?? 0));
@@ -414,81 +423,107 @@ function vueModele() {
   const reference = (D.moisEnCours(donnees) || { cle: D.cleProposee(donnees) }).cle;
   const total = C.somme(permanentes, (l) => l.prevu);
   const ligneModele = (l, liste, i) => {
-    let info = `${C.TYPES[l.type]}${l.jour ? ` · le ${l.jour}` : ''}${l.categorieId ? ` · ${esc(categorieNom(m.categories, l.categorieId))}` : ''}`;
+    const cat = categorieNom(m.categories, l.categorieId);
+    let pastille = l.jour ? String(l.jour) : esc(l.libelle.charAt(0).toUpperCase());
+    let info = [l.type === 'enveloppe' ? 'Enveloppe' : (l.jour ? `Débit le ${l.jour}` : 'Débit sans date'), cat ? esc(cat) : '',
+      l.sousPostes && l.sousPostes.length ? `${l.sousPostes.length} sous-postes` : ''].filter(Boolean).join(', ');
+    let badgeEtat = '';
     if (l.type === 'echelonne') {
       const et = C.etatEchelonne(l, reference);
       const k = C.ecartMois(l.moisDepart, reference) + 1;
-      info = `${l.nbEcheances} échéances dès ${esc(C.libelleMois(l.moisDepart))} · ${et === 'en-cours' ? `échéance ${k}/${l.nbEcheances}` : et === 'a-venir' ? 'à venir' : 'terminé'}`;
+      pastille = et === 'en-cours' ? `${k}/${l.nbEcheances}` : '·';
+      info = `${l.nbEcheances} fois dès ${esc(C.libelleMois(l.moisDepart).toLowerCase())}${l.jour ? `, le ${l.jour}` : ''}`;
+      badgeEtat = et === 'en-cours' ? '' : `<span class="badge gris">${et === 'a-venir' ? 'à venir' : 'terminé'}</span>`;
     }
-    return `<li><div class="texte" data-action="modifier-ligne-modele" data-ligne="${esc(l.id)}">
-        <div>${esc(l.libelle)}</div><div class="doux petit">${info}</div></div>
-      <span class="montant">${fm(l.prevu)}</span>
-      <span class="ordre"><button class="carre discret" aria-label="Monter" data-action="deplacer-ligne" data-ligne="${esc(l.id)}" data-sens="-1" ${i === 0 ? 'disabled' : ''}>↑</button>
-      <button class="carre discret" aria-label="Descendre" data-action="deplacer-ligne" data-ligne="${esc(l.id)}" data-sens="1" ${i === liste.length - 1 ? 'disabled' : ''}>↓</button></span></li>`;
+    return `<div class="cellule${l.type === 'echelonne' && badgeEtat ? ' passe' : ''}">
+      <span class="pastille ${l.type === 'enveloppe' ? 'vert' : ''}${pastille.length > 2 ? ' etroite' : ''}">${pastille}</span>
+      <button class="cellule-texte lien" data-action="modifier-ligne-modele" data-ligne="${esc(l.id)}"><span>${esc(l.libelle)} ${badgeEtat}</span><small>${info}</small></button>
+      <span class="chiffres">${fm(l.prevu)}</span>
+      ${etat.reordonner ? boutonsOrdre('deplacer-ligne', 'data-ligne', l.id, i, liste.length) : '<span class="chevron" aria-hidden="true"></span>'}</div>`;
   };
-  return `<div class="entete"><h1>Modèle</h1><span class="doux montant">${fm(total)} / mois</span></div>
-    <p class="doux petit">Sert à créer chaque nouveau mois. Le modifier ne change pas les mois déjà créés.</p>
-    <details class="carte" ${m.lignes.length ? '' : 'open'}><summary>Comment remplir le modèle ?</summary>
+  return `<header class="titre-ecran"><h1>Modèle</h1>
+      <p>La base de chaque nouveau mois, soit <strong class="chiffres">${fm(total)}</strong> de frais permanents</p></header>
+    <details class="groupe pad" ${m.lignes.length ? '' : 'open'}><summary>Comment remplir le modèle ?</summary>
       <p><strong>Une ligne = un mouvement sur votre relevé bancaire.</strong></p>
       <ul class="etapes">
         <li><strong>Débit unique</strong> : part en une fois, un jour précis (loyer, abonnement).</li>
         <li><strong>Enveloppe</strong> : se dépense en plusieurs fois (courses, coiffeur).</li>
         <li><strong>Sous-postes</strong> : le détail d'<em>un seul</em> débit qui paie plusieurs choses (virement compte joint = courses + électricité + assurance).</li>
         <li><strong>Catégorie</strong> : un simple rangement avec sous-total. Deux prélèvements Free à des jours différents = deux lignes, rangées dans la catégorie « Free ».</li>
-      </ul></details>
-    <h2>Lignes permanentes</h2>
-    <div class="carte">${permanentes.length ? `<ul class="liste">${permanentes.map((l, i) => ligneModele(l, permanentes, i)).join('')}</ul>` : '<p class="doux">Aucune ligne.</p>'}
-      <div class="boutons"><button data-action="ajouter-ligne-modele">+ Ligne</button></div></div>
-    <h2>Paiements échelonnés</h2>
-    <div class="carte">${echelonnes.length ? `<ul class="liste">${echelonnes.map((l, i) => ligneModele(l, echelonnes, i)).join('')}</ul>` : '<p class="doux">Aucun paiement échelonné.</p>'}
-      <div class="boutons"><button data-action="ajouter-ligne-modele" data-type="echelonne">+ Paiement échelonné</button></div></div>
-    <h2>Catégories</h2>
-    <p class="doux petit">Rangement des lignes pour l'affichage, avec sous-total. Vous pouvez aussi en créer une directement depuis une ligne.</p>
-    <div class="carte">${m.categories.length ? `<ul class="liste">${m.categories.map((c, i) => `<li>
-        <div class="texte" data-action="renommer-categorie" data-id="${esc(c.id)}"><div>${esc(c.nom)}</div>
-          <div class="doux petit">${m.lignes.filter((l) => l.categorieId === c.id).length} ligne(s)</div></div>
-        <span class="ordre"><button class="carre discret" aria-label="Monter" data-action="deplacer-categorie" data-id="${esc(c.id)}" data-sens="-1" ${i === 0 ? 'disabled' : ''}>↑</button>
-        <button class="carre discret" aria-label="Descendre" data-action="deplacer-categorie" data-id="${esc(c.id)}" data-sens="1" ${i === m.categories.length - 1 ? 'disabled' : ''}>↓</button></span></li>`).join('')}</ul>` : '<p class="doux">Aucune catégorie.</p>'}
-      <div class="boutons"><button data-action="ajouter-categorie">+ Catégorie</button></div></div>`;
+      </ul>
+      <p class="aide">Modifier le modèle ne change pas les mois déjà créés.</p></details>
+    <h2 class="titre-section">Lignes permanentes <span class="compte">${permanentes.length}</span>
+      <button class="lien-titre" data-action="reordonner">${etat.reordonner ? 'Terminé' : 'Réordonner'}</button></h2>
+    <div class="groupe">${permanentes.map((l, i) => ligneModele(l, permanentes, i)).join('')}
+      <button class="cellule lien-action" data-action="ajouter-ligne-modele">+ Ajouter une ligne</button></div>
+    <h2 class="titre-section">Paiements en plusieurs fois <span class="compte">${echelonnes.length}</span></h2>
+    <div class="groupe">${echelonnes.map((l, i) => ligneModele(l, echelonnes, i)).join('')}
+      <button class="cellule lien-action" data-action="ajouter-ligne-modele" data-type="echelonne">+ Ajouter un paiement en plusieurs fois</button></div>
+    <h2 class="titre-section">Catégories <span class="compte">${m.categories.length}</span>
+      ${m.categories.length > 1 ? `<button class="lien-titre" data-action="reordonner">${etat.reordonner ? 'Terminé' : 'Réordonner'}</button>` : ''}</h2>
+    <div class="groupe">${m.categories.map((c, i) => {
+    const n = m.lignes.filter((l) => l.categorieId === c.id).length;
+    return `<div class="cellule">
+        <button class="cellule-texte lien" data-action="renommer-categorie" data-id="${esc(c.id)}"><span>${esc(c.nom)}</span><small>${n} ligne${n > 1 ? 's' : ''}</small></button>
+        ${etat.reordonner ? boutonsOrdre('deplacer-categorie', 'data-id', c.id, i, m.categories.length) : '<span class="chevron" aria-hidden="true"></span>'}</div>`;
+  }).join('')}
+      <button class="cellule lien-action" data-action="ajouter-categorie">+ Ajouter une catégorie</button></div>
+    <p class="aide marge">Les catégories rangent les lignes avec un sous-total. Vous pouvez aussi en créer une depuis le formulaire d'une ligne.</p>`;
 }
 
 // ---------- Historique ----------
 
+function montantSigne(v) {
+  return `<span class="chiffres ${v >= 0 ? 'positif' : 'negatif'}">${v > 0 ? '+' : ''}${fm(v)}</span>`;
+}
+function montantMoins(v) {
+  return `<span class="chiffres depense">${v > 0 ? '−' : ''}${fm(Math.abs(v))}</span>`;
+}
+
 function vueHistorique() {
   const liste = [...donnees.mois].reverse();
-  return `<div class="entete"><h1>Mois</h1></div>
-    <div class="boutons" style="margin-top:0;margin-bottom:12px"><button class="principal" data-action="nouveau-mois">Nouveau mois (${esc(C.libelleMois(D.cleProposee(donnees)))})</button></div>
-    ${liste.length ? `<div class="carte"><ul class="liste">${liste.map((m) => {
+  return `<header class="titre-ecran"><h1>Mois</h1><p>Vos périodes de paye et leur bilan</p></header>
+    <div class="boutons" style="margin-top:0"><button class="principal" data-action="nouveau-mois">+ Créer ${esc(C.libelleMois(D.cleProposee(donnees)))}</button></div>
+    ${liste.length ? `<div class="groupe">${liste.map((m) => {
     const b = C.bilanMois(m);
-    return `<li data-action="voir-bilan" data-cle="${esc(m.cle)}"><div class="texte"><div><strong>${esc(C.libelleMois(m.cle))}</strong>
-      ${m.clos ? '<span class="badge gris">clôturé</span>' : '<span class="badge">en cours</span>'}</div>
-      <div class="doux petit">Paye ${fm(b.paye)} · reste réel <span class="${cls(b.resteReel)}">${fm(b.resteReel)}</span></div></div>
-      <span class="doux">›</span></li>`;
-  }).join('')}</ul></div>` : '<div class="carte vide doux">Aucun mois pour l\'instant.</div>'}`;
+    const [a, mm] = m.cle.split('-');
+    const abrev = C.libelleMois(m.cle).slice(0, 3).toLowerCase();
+    return `<button class="cellule" data-action="voir-bilan" data-cle="${esc(m.cle)}">
+      <span class="pastille mois${m.clos ? ' gris' : ''}"><span>${abrev}</span><small>${a.slice(2)}</small></span>
+      <span class="cellule-texte"><span>${esc(C.libelleMois(m.cle))}</span>
+        <small>${m.clos ? 'Clôturé' : '<span class="cobalt-texte">En cours</span>'}, paye ${fm(b.paye)}</small></span>
+      <span class="valeur-droite">${montantSigne(b.resteReel)}<small>reste réel</small></span>
+      <span class="chevron" aria-hidden="true"></span></button>`;
+  }).join('')}</div>` : '<div class="groupe"><p class="vide">Aucun mois pour l\'instant.</p></div>'}
+    <p class="aide marge">Reste réel = paye − tout ce qui est sorti du compte pendant le mois. Touchez un mois pour voir son bilan.</p>`;
 }
 
 function htmlBilan(mois) {
   const b = C.bilanMois(mois);
-  const r = (lib, v) => `<div class="rangee"><span class="etiquette">${lib}</span><strong class="montant${cls(v)}">${fm(v)}</strong></div>`;
-  return `<div class="carte">
-      ${r('Paye', b.paye)}
-      ${r('Frais prévus', b.fraisPrevus)}
-      ${r('Frais réellement débités', b.fraisDebites)}
-      ${r('Loisirs prévus', b.loisirsPrevus)}
-      ${r('Loisirs dépensés', b.loisirsDepenses)}
-      ${r('Reste prévu', b.restePrevu)}
-      ${r('Reste réel', b.resteReel)}
+  return `<div class="hero petit-hero">
+      <p class="hero-libelle">Reste réel du mois</p>
+      <p class="hero-montant chiffres">${b.resteReel > 0 ? '+' : ''}${fm(b.resteReel)}</p>
+      <div class="hero-detail">
+        <div><span>Paye</span><strong class="chiffres">${fm(b.paye)}</strong></div>
+        <div><span>Reste prévu</span><strong class="chiffres">${b.restePrevu > 0 ? '+' : ''}${fm(b.restePrevu)}</strong></div>
+      </div>
     </div>
-    ${b.nonDebitees.length ? `<div class="carte alerte"><h3>Lignes non débitées</h3><ul class="liste">${b.nonDebitees.map((l) => `<li><span>${esc(l.libelle)}</span><span class="montant">${fm(l.prevu)}</span></li>`).join('')}</ul></div>`
-    : '<p class="doux petit">Toutes les lignes à débit unique ont été débitées.</p>'}`;
+    <div class="groupe">
+      <div class="cellule"><span class="cellule-texte"><span>Frais débités</span><small>sur ${fm(b.fraisPrevus)} prévus</small></span>${montantMoins(b.fraisDebites)}</div>
+      <div class="cellule"><span class="cellule-texte"><span>Loisirs dépensés</span><small>sur ${fm(b.loisirsPrevus)} prévus</small></span>${montantMoins(b.loisirsDepenses)}</div>
+    </div>
+    ${b.nonDebitees.length ? `<h3 class="titre-section orange-texte">Pas encore débité <span class="compte orange">${b.nonDebitees.length}</span></h3>
+      <div class="groupe">${[...b.nonDebitees].sort((x, y) => (x.jour || 99) - (y.jour || 99)).map((l) => `<div class="cellule"><span class="pastille orange">${l.jour || '·'}</span>
+        <span class="cellule-texte"><span>${esc(l.libelle)}</span></span><span class="chiffres orange-texte">${fm(l.prevu)}</span></div>`).join('')}</div>`
+    : '<p class="aide marge">Tous les débits uniques ont été débités.</p>'}`;
 }
 
 function ouvrirBilan(cle, titre) {
   const mois = D.trouverMois(donnees, cle);
   if (!mois) return;
-  const form = feuille(titre || `Bilan · ${C.libelleMois(cle)}`, htmlBilan(mois), {
-    extra: `<div class="boutons"><button type="button" data-ouvrir>Ouvrir ce mois</button>
-      <button type="button" class="danger" data-supprimer>Supprimer ce mois</button></div>`,
+  const form = feuille(titre || `Bilan de ${C.libelleMois(cle)}`, htmlBilan(mois), {
+    extra: `<div class="boutons"><button type="button" class="principal" data-ouvrir>Voir le détail de ce mois</button></div>
+      <div class="boutons"><button type="button" class="discret rouge-texte" data-supprimer>Supprimer ce mois</button></div>`,
   });
   form.querySelector('[data-ouvrir]').addEventListener('click', () => {
     fermerFeuilles();
@@ -499,7 +534,7 @@ function ouvrirBilan(cle, titre) {
   form.querySelector('[data-supprimer]').addEventListener('click', async () => {
     fermerFeuilles();
     const n = C.mouvementsDuMois(mois).length;
-    if (!await confirmer(`Supprimer ${C.libelleMois(cle)} et ses ${n} mouvement(s) ? Cette action est définitive.`)) return;
+    if (!await confirmer(`Supprimer ${C.libelleMois(cle)} et ses ${n} dépense(s) ? Cette action est définitive.`)) return;
     modifier((d) => {
       const estDernier = D.moisEnCours(d).cle === cle;
       d.mois = d.mois.filter((m) => m.cle !== cle);
@@ -516,20 +551,21 @@ let stockageProtege = null;
 function vueReglages() {
   const nbMvts = C.somme(donnees.mois, (m) => C.mouvementsDuMois(m).length);
   const rappel = rappelSauvegardeActif();
-  return `<div class="entete"><h1>Réglages</h1></div>
+  return `<header class="titre-ecran"><h1>Réglages</h1></header>
     ${rappel ? `<div class="bandeau"><span>${donnees.derniereSauvegarde ? 'Votre dernière sauvegarde date d\'avant le dernier mois créé ou de plus de 30 jours.' : 'Aucune sauvegarde pour l\'instant.'}</span></div>` : ''}
-    <h2>Sauvegarde</h2>
-    <div class="carte">
-      <p>Dernière sauvegarde : <strong>${donnees.derniereSauvegarde ? dateHeure(donnees.derniereSauvegarde) : 'jamais'}</strong></p>
-      <p class="aide">Vos données restent uniquement sur ce téléphone (${donnees.mois.length} mois, ${nbMvts} mouvements). Exportez une sauvegarde régulièrement et rangez-la dans Fichiers ou iCloud Drive.</p>
-      <div class="boutons"><button class="principal" data-action="exporter">Exporter une sauvegarde</button></div>
-      <div class="boutons"><button data-action="importer">Restaurer une sauvegarde</button></div>
+    <h2 class="titre-section">Sauvegarde</h2>
+    <div class="groupe">
+      <div class="cellule"><span class="cellule-texte"><span>Dernière sauvegarde</span><small>${donnees.mois.length} mois, ${nbMvts} dépenses sur ce téléphone</small></span>
+        <strong class="${donnees.derniereSauvegarde ? '' : 'orange-texte'}">${donnees.derniereSauvegarde ? dateHeure(donnees.derniereSauvegarde) : 'jamais'}</strong></div>
+      <button class="cellule lien-action" data-action="exporter">Exporter une sauvegarde</button>
+      <button class="cellule lien-action" data-action="importer">Restaurer une sauvegarde</button>
     </div>
-    <h2>Appli</h2>
-    <div class="carte">
-      <div class="rangee"><span class="etiquette">Version</span><strong>Budget ${esc(VERSION)}</strong></div>
-      <div class="rangee"><span class="etiquette">Stockage protégé</span><strong>${stockageProtege === null ? '—' : stockageProtege ? 'oui' : 'non'}</strong></div>
-      <div class="boutons"><button data-action="verifier-maj">Rechercher une mise à jour</button></div>
+    <p class="aide marge">Vos données restent uniquement sur ce téléphone. Rangez la sauvegarde dans Fichiers ou iCloud Drive.</p>
+    <h2 class="titre-section">Appli</h2>
+    <div class="groupe">
+      <div class="cellule"><span class="cellule-texte">Version</span><strong>Budget ${esc(VERSION)}</strong></div>
+      <div class="cellule"><span class="cellule-texte">Stockage protégé</span><strong>${stockageProtege === null ? '—' : stockageProtege ? 'oui' : 'non'}</strong></div>
+      <button class="cellule lien-action" data-action="verifier-maj">Rechercher une mise à jour</button>
     </div>`;
 }
 
@@ -1084,6 +1120,7 @@ const actions = {
     deplacer(groupe, ligne, Number(ds.sens));
   }),
   'ajouter-categorie': () => ouvrirCategorie(null),
+  reordonner: () => { etat.reordonner = !etat.reordonner; rendre(); },
   'renommer-categorie': (ds) => ouvrirCategorie(ds.id),
   'deplacer-categorie': (ds) => modifier((d) => {
     const cats = d.modele.categories;
