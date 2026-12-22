@@ -392,10 +392,9 @@ function vueAccueil() {
     ${verif.length ? `<h2 class="titre-section">À vérifier <span class="compte orange">${verif.length}</span></h2>
       <div class="groupe">${verif.map((v) => `<div class="cellule">
         <span class="pastille orange plein">${Number(v.date.slice(8))}</span>
-        <span class="cellule-texte"><span>${esc(v.ligne.libelle)}</span><small>prévu ${C.dateRelative(v.date, auj, { avenir: true })}</small></span>
+        <span class="cellule-texte"><span>${esc(v.ligne.libelle)}</span><small>prévu ${C.dateRelative(v.date, auj, { avenir: true })}, passé ?</small></span>
         <span class="chiffres orange-texte">${fm(v.ligne.prevu)}</span>
-        <button class="coche" data-action="debite" data-ligne="${esc(v.ligne.id)}" aria-label="Marquer ${esc(v.ligne.libelle)} comme débité"></button></div>`).join('')}</div>
-      <p class="aide marge">Touchez le rond s'il est passé sur votre compte.</p>` : ''}
+        <button class="coche" data-action="debite" data-ligne="${esc(v.ligne.id)}" aria-label="Marquer ${esc(v.ligne.libelle)} comme débité"></button></div>`).join('')}</div>` : ''}
     <div class="groupe"><button class="cellule" data-action="detail-reste">
       <span class="pastille ${t.restePrevu >= 0 ? 'vert' : 'rouge'}">${svg('piece')}</span>
       <span class="cellule-texte"><span>Reste prévu</span><small>${t.restePrevu >= 0 ? 'à mettre de côté' : 'le mois dépasse la paye'}</small></span>
