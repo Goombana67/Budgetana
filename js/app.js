@@ -1,6 +1,7 @@
 // Budget — interface. Les écrans affichent les résultats de calculs.js et ne recalculent rien.
 import * as C from './calculs.js';
 import * as D from './donnees.js';
+import { svg, choisirIcone } from './icones.js';
 import { VERSION } from './version.js';
 
 const fm = C.formatMontant;
@@ -9,10 +10,16 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[c]));
 const cls = (cents) => (cents < 0 ? ' negatif' : '');
+const pluriel = (n, mot, s = 's') => `${n} ${mot}${n > 1 ? s : ''}`;
+/** Grand montant : les centimes en plus petit. Le texte reste « 1 234,56 € ». */
+const fmGrand = (cents) => fm(cents).replace(/(,\d\d.*)$/, '<span class="cents">$1</span>');
+/** Date sans l'année : « lun. 21/12 ». */
+const jourCourt = (iso) => C.formatDateLongue(iso).slice(0, -5);
 
 let donnees = D.charger();
-const etat = { moisVu: null, reordonner: false };
+const etat = { moisVu: null, reordonner: false, semaines: new Map(), avantReglages: 'accueil', defilement: {} };
 const ECRANS = ['accueil', 'frais', 'loisirs', 'projets', 'projet', 'modele', 'historique', 'reglages'];
+const animationsReduites = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- Outils ----------
 
@@ -26,13 +33,26 @@ function sauver() {
     toast('Enregistrement impossible : stockage plein ou bloqué.');
   }
 }
+let avantModification = null;
 function modifier(fn) {
+  cacherToast(); // « Annuler » ne concerne que la toute dernière modification.
+  avantModification = JSON.stringify(donnees);
   const modeleAvant = JSON.stringify(donnees.modele);
   fn(donnees);
   // Toute modification du modèle est datée, pour rappeler d'en exporter une sauvegarde.
   if (JSON.stringify(donnees.modele) !== modeleAvant) donnees.modeleModifieLe = new Date().toISOString();
   sauver();
   rendre();
+}
+/** Remet les données comme avant la dernière modification (bouton « Annuler » du message). */
+function annulerModification() {
+  if (!avantModification) return;
+  donnees = D.migrer(JSON.parse(avantModification));
+  avantModification = null;
+  sauver();
+  fermerFeuilles();
+  rendre();
+  toast('C\'est annulé');
 }
 function modeleASauvegarder() {
   return C.modeleASauvegarder(donnees);
@@ -70,45 +90,93 @@ function dateHeure(iso) {
 }
 
 let minuterieToast;
-function toast(message) {
+/** Petit message en bas. annulable : propose « Annuler » pour défaire la dernière modification. */
+function toast(message, { annulable = false } = {}) {
   const t = $('#toast');
-  t.textContent = message;
+  t.innerHTML = `<span>${esc(message)}</span>${annulable ? '<button type="button" data-action="annuler">Annuler</button>' : ''}`;
   t.classList.add('visible');
   clearTimeout(minuterieToast);
-  minuterieToast = setTimeout(() => t.classList.remove('visible'), 2600);
+  minuterieToast = setTimeout(cacherToast, annulable ? 6000 : 2800);
+}
+function cacherToast() {
+  clearTimeout(minuterieToast);
+  $('#toast').classList.remove('visible');
 }
 
 // ---------- Feuilles (fenêtres) ----------
 
-function fermerFeuilles() {
-  $('#feuilles').innerHTML = '';
+/** Ferme une feuille (avec sa sortie animée) et prévient celui qui l'attend. */
+function fermer(fond) {
+  if (!fond || fond.classList.contains('part')) return;
+  fond.classList.add('part');
+  fond.dispatchEvent(new Event('fermee'));
+  if (!$('.fond-feuille:not(.part)')) document.documentElement.classList.remove('feuille-ouverte');
+  setTimeout(() => fond.remove(), animationsReduites() ? 0 : 210);
 }
-/** Ouvre une feuille. html : contenu du formulaire. onValider(form) renvoie false pour garder la feuille ouverte. */
-function feuille(titre, html, { onValider = null, texteValider = 'Enregistrer', extra = '', sousTitre = '' } = {}) {
+function fermerFeuilles() {
+  document.querySelectorAll('.fond-feuille').forEach(fermer);
+}
+/** Ouvre une feuille. html : contenu. onValider(form) renvoie false pour garder la feuille ouverte. */
+function feuille(titre, html, { onValider = null, texteValider = 'Enregistrer', texteAnnuler = 'Annuler', extra = '', sousTitre = '' } = {}) {
+  cacherToast();
   const fond = document.createElement('div');
   fond.className = 'fond-feuille';
-  fond.innerHTML = `<form class="feuille" novalidate>
-      <h2>${esc(titre)}</h2>${sousTitre ? `<p class="sous-titre">${esc(sousTitre)}</p>` : ''}
-      ${html}
-      <p class="erreur" data-erreur></p>
-      <div class="boutons">
-        <button type="button" data-fermer>${onValider ? 'Annuler' : 'Fermer'}</button>
-        ${onValider ? `<button type="submit" class="principal">${esc(texteValider)}</button>` : ''}
-      </div>
-      ${extra}
+  fond.innerHTML = `<form class="feuille" novalidate role="dialog" aria-modal="true" aria-label="${esc(titre)}">
+      <div class="feuille-tete"><div><h2>${esc(titre)}</h2>${sousTitre ? `<p class="sous-titre">${esc(sousTitre)}</p>` : ''}</div>
+        <button type="button" class="fermer" data-fermer aria-label="Fermer">${svg('croix')}</button></div>
+      <div class="feuille-corps">${html}${extra}</div>
+      ${onValider ? `<div class="feuille-pied"><p class="erreur" data-erreur role="alert"></p>
+        <div class="boutons"><button type="button" data-fermer data-annuler>${esc(texteAnnuler)}</button>
+        <button type="submit" class="principal">${esc(texteValider)}</button></div></div>` : ''}
     </form>`;
   const form = fond.querySelector('form');
+  // Un toucher à côté ou un glissement vers le bas ferme la feuille, sauf si une saisie serait perdue.
+  const fermerSiVide = () => {
+    if (onValider && form.dataset.modifie) { toast('Saisie en cours : touchez Annuler pour l\'abandonner.'); return false; }
+    fermer(fond);
+    return true;
+  };
+  form.addEventListener('input', () => { form.dataset.modifie = '1'; form.querySelector('[data-erreur]')?.replaceChildren(); });
   fond.addEventListener('click', (e) => {
-    if (e.target === fond || e.target.closest('[data-fermer]')) fond.remove();
+    if (e.target === fond) fermerSiVide();
+    else if (e.target.closest('[data-fermer]')) fermer(fond);
   });
+  fond.addEventListener('keydown', (e) => { if (e.key === 'Escape') fermerSiVide(); });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (!onValider) return;
+    if (!onValider || fond.classList.contains('part')) return;
     const r = onValider(form);
-    if (r !== false) fond.remove();
+    if (r !== false) fermer(fond);
   });
+  glisserPourFermer(form, fermerSiVide);
   $('#feuilles').append(fond);
+  document.documentElement.classList.add('feuille-ouverte');
   return form;
+}
+function glisserPourFermer(form, fermerSiVide) {
+  const tete = form.querySelector('.feuille-tete');
+  let depart = null;
+  let dy = 0;
+  tete.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) return;
+    depart = e.clientY;
+    dy = 0;
+    tete.setPointerCapture(e.pointerId);
+    form.style.transition = 'none';
+  });
+  tete.addEventListener('pointermove', (e) => {
+    if (depart === null) return;
+    dy = Math.max(0, e.clientY - depart);
+    form.style.transform = `translateY(${dy}px)`;
+  });
+  const fin = () => {
+    if (depart === null) return;
+    depart = null;
+    form.style.transition = 'transform .2s ease-out';
+    if (dy < 90 || !fermerSiVide()) form.style.transform = '';
+  };
+  tete.addEventListener('pointerup', fin);
+  tete.addEventListener('pointercancel', fin);
 }
 function erreurFeuille(form, message) {
   form.querySelector('[data-erreur]').textContent = message;
@@ -117,15 +185,12 @@ function erreurFeuille(form, message) {
 function confirmer(message, texteBouton = 'Supprimer') {
   return new Promise((resolve) => {
     let reponse = false;
-    const form = feuille('Confirmer', `<p>${esc(message)}</p>`, {
+    const form = feuille(`${texteBouton} ?`, `<p>${esc(message)}</p>`, {
       texteValider: texteBouton,
       onValider: () => { reponse = true; },
     });
-    form.querySelector('button.principal').classList.replace('principal', 'danger');
-    const obs = new MutationObserver(() => {
-      if (!form.isConnected) { obs.disconnect(); resolve(reponse); }
-    });
-    obs.observe($('#feuilles'), { childList: true });
+    form.querySelector('button.principal').className = 'danger plein';
+    form.parentElement.addEventListener('fermee', () => resolve(reponse));
   });
 }
 
@@ -135,18 +200,54 @@ function rendre() {
   const ecran = ecranCourant();
   if (ecran === 'accueil' || ecran === 'modele' || ecran === 'reglages') etat.moisVu = null;
   if (ecran !== 'modele') etat.reordonner = false;
-  const onglet = { modele: 'reglages', projet: 'projets' }[ecran] || ecran;
-  document.querySelectorAll('.onglets a').forEach((a) => a.classList.toggle('actif', a.dataset.onglet === onglet));
+  const onglet = { modele: '', reglages: '', projet: 'projets' }[ecran] ?? ecran;
+  document.querySelectorAll('.onglets a').forEach((a) => {
+    a.classList.toggle('actif', a.dataset.onglet === onglet);
+    if (a.dataset.onglet === onglet) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
   rendreBandeaux();
-  const vue = $('#vue');
-  vue.innerHTML = ({
+  $('#vue').innerHTML = ({
     accueil: vueAccueil, frais: vueFrais, loisirs: vueLoisirs,
     projets: vueProjets, projet: vueProjet,
     modele: vueModele, historique: vueHistorique, reglages: vueReglages,
   })[ecran]();
-  // Le bouton « + » n'apparaît que sur l'Accueil.
-  $('#bouton-plus').hidden = !D.moisEnCours(donnees) || ecran !== 'accueil';
+  // Le bouton de saisie rapide n'apparaît que sur l'Accueil.
+  const avecPlus = Boolean(D.moisEnCours(donnees)) && ecran === 'accueil';
+  $('#bouton-plus').hidden = !avecPlus;
+  document.body.classList.toggle('avec-plus', avecPlus);
+  animerChangements();
+  // Une liste restée ouverte derrière une autre feuille se met à jour aussi.
+  document.querySelectorAll('.feuille').forEach((f) => f.rafraichir && f.rafraichir());
 }
+
+/** Quand un montant ou une jauge change, il glisse de l'ancienne valeur à la nouvelle au lieu de sauter. */
+const valeursVues = new Map();
+function animerChangements() {
+  const calme = animationsReduites();
+  document.querySelectorAll('#vue [data-anime]').forEach((el) => {
+    const cle = el.dataset.anime;
+    const jaugeEl = el.dataset.largeur !== undefined;
+    const vers = Number(jaugeEl ? el.dataset.largeur : el.dataset.valeur);
+    const de = valeursVues.get(cle);
+    valeursVues.set(cle, vers);
+    if (calme || de === undefined || de === vers) return;
+    if (jaugeEl) {
+      el.style.width = `${de}%`;
+      el.getBoundingClientRect(); // fixe le point de départ de la transition
+      el.style.width = `${vers}%`;
+      return;
+    }
+    const debut = performance.now();
+    const pas = (t) => {
+      if (!el.isConnected) return;
+      const p = Math.min(1, Math.max(0, (t - debut) / 450));
+      el.innerHTML = fmGrand(p < 1 ? de + (vers - de) * (1 - (1 - p) ** 3) : vers);
+      if (p < 1) requestAnimationFrame(pas);
+    };
+    requestAnimationFrame(pas);
+  });
+}
+const anime = (cle, cents) => `data-anime="${esc(cle)}" data-valeur="${cents}"`;
 
 let majDisponible = null;
 function rappelSauvegardeActif() {
@@ -159,64 +260,88 @@ function rappelSauvegardeActif() {
   }, new Date().toISOString());
 }
 function rendreBandeaux() {
-  const b = [];
-  if (majDisponible) {
-    b.push(`<div class="bandeau info"><span>Nouvelle version disponible</span><button class="petit-bouton principal" data-action="recharger">Recharger</button></div>`);
-  }
-  $('#bandeaux').innerHTML = b.join('');
   // Le rappel de sauvegarde n'apparaît que dans Réglages.
+  $('#bandeaux').innerHTML = majDisponible
+    ? '<div class="bandeau info"><span>Nouvelle version disponible</span><button class="petit-bouton principal" data-action="recharger">Recharger</button></div>' : '';
 }
 
+/** Titre de l'écran, avec l'accès aux Réglages en haut à droite. */
+function entete(titre, sous = '', { reglages = true } = {}) {
+  return `<header class="titre-ecran"><div><h1>${esc(titre)}</h1>${sous ? `<p>${sous}</p>` : ''}</div>
+    ${reglages ? `<a class="rond" href="#reglages" aria-label="Réglages">${svg('reglages')}</a>` : ''}</header>`;
+}
+
+/** Titre d'un écran de mois (Frais, Loisirs), avec les flèches pour passer d'un mois à l'autre. */
 function enteteMois(mois, titreEcran) {
   const p = D.periodeDe(donnees, mois);
-  const enCours = D.moisEnCours(donnees);
-  const consulte = enCours && mois.cle !== enCours.cle;
-  return `<header class="titre-ecran"><h1>${esc(titreEcran)}</h1>
-    <p>${esc(C.libelleMois(mois.cle))}, du ${C.formatDateCourte(p.debut)} au ${C.formatDateCourte(C.ajouterJours(p.fin, -1))}
-    ${mois.clos ? ' <span class="badge gris">clôturé</span>' : ''}</p></header>
-    ${consulte ? `<div class="bandeau info"><span>Vous consultez un mois passé (corrections possibles).</span><button class="petit-bouton" data-action="mois-courant">Mois en cours</button></div>` : ''}`;
+  const i = donnees.mois.indexOf(mois);
+  const avant = donnees.mois[i - 1];
+  const apres = donnees.mois[i + 1];
+  const dates = `du ${C.formatDateCourte(p.debut)} au ${C.formatDateCourte(C.ajouterJours(p.fin, -1))}`;
+  if (donnees.mois.length < 2) return entete(titreEcran, `${esc(C.libelleMois(mois.cle))}, ${dates}`);
+  return `${entete(titreEcran)}
+    <div class="nav-mois${apres ? ' passe' : ''}">
+      <button data-action="voir-mois" data-cle="${esc(avant ? avant.cle : '')}" aria-label="Mois précédent" ${avant ? '' : 'disabled'}></button>
+      <span><strong>${esc(C.libelleMois(mois.cle))}</strong><small>${mois.clos ? 'clôturé, ' : ''}${dates}</small></span>
+      <button class="suivant" data-action="voir-mois" data-cle="${esc(apres ? apres.cle : '')}" aria-label="Mois suivant" ${apres ? '' : 'disabled'}></button>
+    </div>`;
 }
 
-function ligneMouvement(m, { avecDestination = true } = {}) {
+/** Couleur et icône d'une dépense : la couleur dit d'où elle vient, l'icône ce que c'est. */
+function pastilleMouvement(m, petite = false) {
+  let couleur = 'cobalt';
+  let defaut = 'loisirs';
+  if (m.projetId) { couleur = 'violet'; defaut = 'projets'; } else if (m.ligneId) {
+    const ligne = donnees.mois.flatMap((x) => x.lignes).find((l) => l.id === m.ligneId);
+    const debit = ligne && C.estTypeDebit(ligne);
+    couleur = debit ? 'gris' : 'vert';
+    defaut = debit ? 'frais' : 'enveloppe';
+  }
+  return `<span class="pastille ${couleur}${petite ? ' petite' : ''}">${svg(choisirIcone([m.note, m.ligneId || m.projetId ? m.destination : ''], defaut))}</span>`;
+}
+
+function ligneMouvement(m, { avecDestination = true, avecDate = true } = {}) {
   // Titre : la note si elle existe, sinon la destination. Montant en rouge précédé de « − » (dépense).
   const titre = m.note || (avecDestination ? m.destination : 'Dépense');
-  const sous = [avecDestination && m.note ? m.destination : '', C.formatDateLongue(m.date).slice(0, -5)].filter(Boolean).join(', ');
-  const loisirs = !m.ligneId && !m.projetId;
+  const sous = [avecDestination && m.note ? m.destination : '', avecDate ? C.dateRelative(m.date, aujourdhui()) : ''].filter(Boolean).join(', ');
   const depense = m.montant >= 0;
   const action = m.projetId ? `data-action="ouvrir-projet" data-id="${esc(m.projetId)}"` : `data-action="modifier-mouvement" data-id="${esc(m.id)}" data-ligne="${esc(m.ligneId || '')}"`;
-  return `<button class="cellule" ${action}>
-    ${avecDestination ? `<span class="pastille ${m.projetId ? 'cobalt' : (loisirs ? '' : 'frais')}" aria-hidden="true">${esc((m.destination || '?').charAt(0).toUpperCase())}</span>` : ''}
-    <span class="cellule-texte"><span>${esc(titre)}</span><small>${esc(sous)}</small></span>
+  return `<button type="button" class="cellule" ${action}>
+    ${pastilleMouvement(m)}
+    <span class="cellule-texte"><span>${esc(titre)}</span>${sous ? `<small>${esc(sous)}</small>` : ''}</span>
     <span class="chiffres ${depense ? 'depense' : 'positif'}">${depense ? '−' : '+'}${fm(Math.abs(m.montant))}</span></button>`;
 }
 
 // ---------- Accueil ----------
 
-function jauge(depense, budget, couleur = '') {
+function jauge(depense, budget, couleur = '', cle = '') {
   const pct = budget > 0 ? Math.min(100, Math.max(0, Math.round((depense / budget) * 100))) : (depense > 0 ? 100 : 0);
   // Jauge verte (enveloppe) : rouge dès qu'il ne reste plus rien ; sinon rouge en cas de dépassement.
   const depasse = couleur === 'vert' ? depense > 0 && depense >= budget : depense > budget;
-  return `<div class="jauge ${couleur}${depasse ? ' depasse' : ''}"><span style="width:${pct}%"></span></div>`;
+  return `<span class="jauge ${couleur}${depasse ? ' depasse' : ''}"><span style="width:${pct}%"${cle ? ` data-anime="${esc(cle)}" data-largeur="${pct}"` : ''}></span></span>`;
+}
+
+function vueBienvenue() {
+  const cle = D.cleProposee(donnees);
+  const nb = donnees.modele.lignes.length;
+  const faites = [Boolean(donnees.reglesChoisies), nb > 0, false];
+  const suivante = faites.indexOf(false);
+  const etape = (i, balise, titre, aide) => `<${balise} class="bienvenue-etape${i === suivante ? ' suivante' : ''}">
+      <span class="pastille ${faites[i] ? 'vert' : (i === suivante ? 'pleine' : 'gris')}">${faites[i] ? svg('coche') : i + 1}</span>
+      <span class="cellule-texte"><span>${titre}</span><small>${aide}</small></span><span class="chevron" aria-hidden="true"></span></${balise.split(' ')[0]}>`;
+  // Dans Safari, les données ne suivent pas l'appli une fois installée : mieux vaut l'installer avant de la remplir.
+  const dansSafari = navigator.standalone === false;
+  return `${entete('Bienvenue', 'Trois étapes et votre budget est prêt.')}
+    ${dansSafari ? `<div class="bandeau info"><span><strong>Installez d'abord l'appli.</strong> Touchez Partager, puis « Sur l'écran d'accueil », et ouvrez-la depuis son icône. Ce que vous saisissez ici, dans Safari, n'y serait pas repris.</span></div>` : ''}
+    ${etape(0, 'button data-action="regles" data-premier="1"', 'Choisir vos règles', 'Le jour où commence votre mois, et ce que deviennent les loisirs non dépensés ou dépassés.')}
+    ${etape(1, 'a href="#modele"', 'Préparer votre modèle', nb ? `${pluriel(nb, 'ligne')} pour l'instant. Touchez pour compléter.` : 'Les dépenses qui reviennent chaque mois : loyer, abonnements, courses…')}
+    ${etape(2, 'button data-action="nouveau-mois"', `Créer ${esc(C.libelleMois(cle))}`, 'Votre paye, votre budget loisirs, et c\'est parti.')}
+    <p class="aide marge">Vous avez déjà une sauvegarde ? <a href="#reglages">Restaurez-la dans Réglages</a>.</p>`;
 }
 
 function vueAccueil() {
   const mois = D.moisEnCours(donnees);
-  if (!mois) {
-    const cle = D.cleProposee(donnees);
-    const nbLignes = donnees.modele.lignes.length;
-    return `<header class="titre-ecran"><h1>Budget</h1></header>
-      <div class="groupe pad"><h3>Bienvenue</h3>
-        <ol class="etapes">
-          <li>Choisissez vos <strong>règles</strong> : le jour où commence votre mois et ce que deviennent vos loisirs non dépensés ou dépassés.${donnees.reglesChoisies ? ' <span class="badge vert-fond">fait</span>' : ''}</li>
-          <li>Préparez votre <strong>modèle</strong> : les dépenses qui reviennent chaque mois (${nbLignes} ligne${nbLignes > 1 ? 's' : ''} pour l'instant).</li>
-          <li>Créez votre premier <strong>mois</strong> avec votre paye et votre budget loisirs.</li>
-        </ol>
-        <div class="boutons"><button data-action="regles" data-premier="1">${donnees.reglesChoisies ? 'Revoir mes règles' : 'Choisir mes règles'}</button></div>
-        <div class="boutons"><a class="bouton" href="#modele">Préparer le modèle</a>
-        <button class="principal" data-action="nouveau-mois">Créer ${esc(C.libelleMois(cle))}</button></div>
-        <p class="aide">Vous avez déjà une sauvegarde ? <a href="#reglages">Restaurez-la dans Réglages</a>.</p>
-      </div>`;
-  }
+  if (!mois) return vueBienvenue();
   const auj = aujourdhui();
   const ex = extras(mois);
   const t = C.montantsMois(mois, ex);
@@ -224,64 +349,121 @@ function vueAccueil() {
   const l = C.etatLoisirs(mois, D.payeDateSuivant(donnees, mois.cle), auj, p);
   const sem = l.indexCourant !== null ? l.semaines[l.indexCourant] : null;
   const verif = C.aVerifier(mois, auj, p);
-  const derniers = C.derniersMouvements(mois, 10, ex);
+  const tous = C.mouvementsDuMois(mois, ex);
+  const derniers = tous.slice(0, 5);
   const termine = auj >= p.fin;
+  const jours = C.ecartJours(auj, p.fin);
+  const conseil = sem && auj >= sem.debut ? C.parJour(sem.restant, auj, sem.fin) : null;
+  const k = mois.cle;
 
-  return `<header class="titre-ecran"><h1>${esc(C.libelleMois(mois.cle))}</h1>
-      <p>Période de paye du ${C.formatDateCourte(p.debut)} au ${C.formatDateCourte(C.ajouterJours(p.fin, -1))}</p></header>
+  return `${entete(C.libelleMois(mois.cle), `Du ${C.formatDateCourte(p.debut)} au ${C.formatDateCourte(C.ajouterJours(p.fin, -1))}${jours > 0 && auj >= p.debut ? `, paye dans ${pluriel(jours, 'jour')}` : ''}`)}
     ${termine ? `<div class="bandeau info"><span>La période est terminée.</span><button class="petit-bouton principal" data-action="nouveau-mois">Créer ${esc(C.libelleMois(D.cleProposee(donnees)))}</button></div>` : ''}
     <section class="hero">
       <p class="hero-libelle">Votre compte devrait afficher</p>
-      <p class="hero-montant chiffres" data-test="solde">${fm(t.soldeAttendu)}</p>
+      <p class="hero-montant chiffres${Math.abs(t.soldeAttendu) >= 1000000 ? ' long' : ''}" data-test="solde" ${anime(`solde-${k}`, t.soldeAttendu)}>${fmGrand(t.soldeAttendu)}</p>
+      ${t.fraisRestants > 0 && t.loisirsRestants > 0 ? `<div class="hero-barre" aria-hidden="true"><span class="h-frais" style="flex:${t.fraisRestants} 1 0"></span><span class="h-loisirs" style="flex:${t.loisirsRestants} 1 0"></span></div>` : ''}
       <div class="hero-detail">
-        <a href="#frais"><span>Frais restants</span><strong class="chiffres">${fm(t.fraisRestants)}</strong></a>
-        <a href="#loisirs"><span>Loisirs restants</span><strong class="chiffres">${fm(t.loisirsRestants)}</strong></a>
+        <a href="#frais"><span><i class="h-frais"></i>Frais restants</span><strong class="chiffres">${fm(t.fraisRestants)}</strong></a>
+        <a href="#loisirs"><span><i class="h-loisirs"></i>Loisirs restants</span><strong class="chiffres">${fm(t.loisirsRestants)}</strong></a>
       </div>
     </section>
     <section class="bloc-loisirs" aria-label="Loisirs">
-      <a class="bloc-loisirs-tete" href="#loisirs">
-        <span class="icone-loisirs" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h10l-1 7a4 4 0 0 1-8 0zM12 14v6M8 21h8"/></svg></span>
-        <span class="bloc-loisirs-titre">Loisirs</span>
-        <span class="bloc-loisirs-lien">Détail</span><span class="chevron" aria-hidden="true"></span>
+      <a class="bloc-tete" href="#loisirs">
+        <span class="pastille petite pleine">${svg('loisirs')}</span>
+        <span class="bloc-titre">Loisirs${sem ? ` <small>semaine ${sem.numero} sur ${l.semaines.length}</small>` : ''}</span>
+        <span class="bloc-lien">Détail</span><span class="chevron" aria-hidden="true"></span>
       </a>
       <div class="duo">
-      <a class="tuile" href="#loisirs">
+      <a class="tuile forte" href="#loisirs">
         <span class="tuile-titre">Cette semaine</span>
-        <span class="tuile-montant chiffres${sem ? cls(sem.restant) : ''}" data-test="semaine">${sem ? fm(sem.restant) : '—'}</span>
-        <span class="tuile-sous">${sem ? `restants sur ${fm(sem.budget)}` : 'période terminée'}</span>
-        ${sem ? jauge(sem.depense, sem.budget) : ''}
-        ${sem ? `<span class="tuile-pied">semaine ${sem.numero} sur ${l.semaines.length}, jusqu'au ${C.formatDateLongue(sem.fin).slice(0, -5)}</span>` : ''}
+        <span class="tuile-montant chiffres${sem ? cls(sem.restant) : ''}" data-test="semaine" ${sem ? anime(`semaine-${k}-${sem.numero}`, sem.restant) : ''}>${sem ? fmGrand(sem.restant) : '—'}</span>
+        <span class="tuile-sous">${sem ? `sur ${fm(sem.budget)}` : 'période terminée'}</span>
+        ${sem ? jauge(sem.depense, sem.budget, '', `jauge-${k}-${sem.numero}`) : ''}
       </a>
       <a class="tuile" href="#loisirs">
         <span class="tuile-titre">Ce mois-ci</span>
-        <span class="tuile-montant chiffres${cls(t.loisirsRestants)}" data-test="loisirs-mois">${fm(t.loisirsRestants)}</span>
-        <span class="tuile-sous">restants sur ${fm(t.loisirsBudget)}</span>
-        ${jauge(t.loisirsDepenses, t.loisirsBudget)}
-        <span class="tuile-pied">${fm(t.loisirsDepenses)} dépensés</span>
+        <span class="tuile-montant chiffres${cls(t.loisirsRestants)}" data-test="loisirs-mois" ${anime(`loisirs-${k}`, t.loisirsRestants)}>${fmGrand(t.loisirsRestants)}</span>
+        <span class="tuile-sous">sur ${fm(t.loisirsBudget)}</span>
+        ${jauge(t.loisirsDepenses, t.loisirsBudget, '', `jauge-${k}`)}
       </a>
-    </div>
+      </div>
+      ${sem ? `<p class="conseil">${conseil && conseil.montant > 0 && conseil.jours > 1 ? `Soit <strong>${Math.round(conseil.montant / 100)} € par jour</strong> jusqu'au ${jourCourt(sem.fin)}` : `La semaine se termine ${C.dateRelative(sem.fin, auj, { avenir: true })}`}</p>` : ''}
     </section>
-    <div class="groupe"><div class="cellule">
-      <span class="cellule-texte"><span>Reste prévu</span><small>à mettre de côté ce mois-ci</small></span>
-      <strong class="chiffres ${t.restePrevu >= 0 ? 'positif' : 'negatif'}" data-test="reste-prevu">${t.restePrevu > 0 ? '+' : ''}${fm(t.restePrevu)}</strong></div></div>
-    ${verif.length ? `<h2 class="titre-section orange-texte">À vérifier <span class="compte orange">${verif.length}</span></h2>
-      <p class="aide marge">Ces débits auraient déjà dû passer. Touchez le rond s'ils sont sur votre compte.</p>
-      <div class="groupe" style="margin-top:8px">${verif.map((v) => `<div class="cellule">
+    ${verif.length ? `<h2 class="titre-section">À vérifier <span class="compte orange">${verif.length}</span></h2>
+      <div class="groupe">${verif.map((v) => `<div class="cellule">
         <span class="pastille orange plein">${Number(v.date.slice(8))}</span>
-        <span class="cellule-texte"><span>${esc(v.ligne.libelle)}</span><small>prévu le ${C.formatDateLongue(v.date).slice(0, -5)}</small></span>
+        <span class="cellule-texte"><span>${esc(v.ligne.libelle)}</span><small>prévu ${C.dateRelative(v.date, auj, { avenir: true })}</small></span>
         <span class="chiffres orange-texte">${fm(v.ligne.prevu)}</span>
-        <button class="coche" data-action="debite" data-ligne="${esc(v.ligne.id)}" aria-label="Marquer ${esc(v.ligne.libelle)} comme débité"></button></div>`).join('')}</div>` : ''}
-    <h2 class="titre-section">Dernières dépenses</h2>
+        <button class="coche" data-action="debite" data-ligne="${esc(v.ligne.id)}" aria-label="Marquer ${esc(v.ligne.libelle)} comme débité"></button></div>`).join('')}</div>
+      <p class="aide marge">Touchez le rond s'il est passé sur votre compte.</p>` : ''}
+    <div class="groupe"><button class="cellule" data-action="detail-reste">
+      <span class="pastille ${t.restePrevu >= 0 ? 'vert' : 'rouge'}">${svg('piece')}</span>
+      <span class="cellule-texte"><span>Reste prévu</span><small>${t.restePrevu >= 0 ? 'à mettre de côté' : 'le mois dépasse la paye'}</small></span>
+      <span class="chiffres ${t.restePrevu >= 0 ? 'positif' : 'negatif'}" data-test="reste-prevu">${t.restePrevu > 0 ? '+' : ''}${fm(t.restePrevu)}</span>
+      <span class="chevron" aria-hidden="true"></span></button></div>
+    <h2 class="titre-section">Dernières dépenses ${tous.length > derniers.length ? `<button class="lien-titre" data-action="toutes-depenses">Tout voir (${tous.length})</button>` : ''}</h2>
     <div class="groupe">${derniers.length
     ? derniers.map((m) => ligneMouvement(m)).join('')
-    : '<p class="vide">Aucune dépense pour l\'instant. Touchez « + » pour en saisir une.</p>'}</div>`;
+    : '<p class="vide">Aucune dépense pour l\'instant.<br>Touchez « + Dépense » pour saisir la première.</p>'}</div>`;
+}
+
+/** Toutes les dépenses du mois, par jour, avec une recherche : pour comparer avec le relevé de la banque. */
+function ouvrirToutesDepenses() {
+  const cle = moisAffiche().cle;
+  const form = feuille('Toutes les dépenses', `
+    <div class="recherche">${svg('loupe')}<input name="recherche" type="search" autocomplete="off" placeholder="Un nom ou un montant" aria-label="Rechercher une dépense"></div>
+    <div data-liste></div>`, { sousTitre: C.libelleMois(cle) });
+  form.rafraichir = () => {
+    const mois = D.trouverMois(donnees, cle);
+    if (!mois) return;
+    const trouves = C.filtrerMouvements(C.mouvementsDuMois(mois, extras(mois)), form.recherche.value);
+    form.querySelector('[data-liste]').innerHTML = trouves.length
+      ? C.regrouperParJour(trouves).map((j) => `<div class="jour-titre"><span>${esc(C.dateRelative(j.date, aujourdhui()))}</span><span class="chiffres">${fm(j.total)}</span></div>
+        <div class="groupe">${j.mouvements.map((m) => ligneMouvement(m, { avecDate: false })).join('')}</div>`).join('')
+      : '<p class="vide">Aucune dépense trouvée.</p>';
+  };
+  form.recherche.addEventListener('input', form.rafraichir);
+  form.rafraichir();
+}
+
+/** Barre de répartition de la paye et ses lignes (nouveau mois, Frais, reste prévu). */
+function barrePaye(paye, frais, loisirs, projets, reste) {
+  const part = (v) => (paye > 0 ? Math.max(0, Math.min(100, (v / paye) * 100)) : 0);
+  const pf = part(frais);
+  const pp = Math.min(part(projets), 100 - pf);
+  const pl = Math.min(part(loisirs), 100 - pf - pp);
+  const pr = reste > 0 ? Math.max(0, 100 - pf - pp - pl) : 0;
+  const seg = (c, v) => (v > 0 ? `<span class="${c}" style="width:${v}%"></span>` : '');
+  return `<div class="apercu-barre" aria-hidden="true">${seg('b-frais', pf)}${seg('b-projets', pp)}${seg('b-loisirs', pl)}${seg('b-reste', pr)}</div>`;
+}
+function htmlRepartition(mois, ex) {
+  const t = C.montantsMois(mois, ex);
+  return `<div class="apercu">
+      <div class="apercu-ligne"><span>Paye</span><span class="chiffres">${fm(t.paye)}</span></div>
+      ${barrePaye(t.paye, t.fraisPrevus, t.loisirsBudget, t.misDeCote, t.restePrevu)}
+      <div class="apercu-ligne"><span><i class="point b-frais"></i>Frais prévus</span><span class="chiffres">−${fm(t.fraisPrevus)}</span></div>
+      <div class="apercu-ligne"><span><i class="point b-loisirs"></i>Budget loisirs</span><span class="chiffres">−${fm(t.loisirsBudget)}</span></div>
+      ${t.misDeCote ? `<div class="apercu-ligne"><span><i class="point b-projets"></i>Mis de côté pour les projets</span><span class="chiffres">−${fm(t.misDeCote)}</span></div>
+        <div class="apercu-detail">${ex.filter((x) => x.mode === 'cote').map((x) => esc(x.nom)).join(', ')}</div>` : ''}
+      <div class="apercu-total"><span><i class="point b-reste"></i>Reste prévu</span><strong class="chiffres ${t.restePrevu >= 0 ? 'positif' : 'negatif'}">${t.restePrevu > 0 ? '+' : ''}${fm(t.restePrevu)}</strong></div>
+    </div>`;
+}
+function ouvrirDetailReste() {
+  const mois = moisAffiche();
+  const t = C.montantsMois(mois, extras(mois));
+  const form = feuille('Reste prévu', `${htmlRepartition(mois, extras(mois))}
+    <p class="aide marge">${t.restePrevu >= 0
+    ? 'C\'est ce que vous pouvez mettre de côté en début de mois. Il n\'est pas compté dans le solde attendu.'
+    : 'Les frais et les loisirs dépassent la paye. Baissez le budget loisirs ou une enveloppe pour revenir à zéro.'}</p>
+    <div class="boutons"><button type="button" data-action="parametres-mois">Modifier la paye, les loisirs ou les dates</button></div>`, { sousTitre: C.libelleMois(mois.cle) });
+  form.addEventListener('click', (e) => { if (e.target.closest('[data-action]')) fermerFeuilles(); }, true);
 }
 
 // ---------- Frais du mois ----------
 
-function sousTexteLigne(mois, l) {
+function sousTexteLigne(mois, l, { categorie = true } = {}) {
   const infos = [];
-  const cat = categorieNom(mois.categories, l.categorieId);
+  const cat = categorie ? categorieNom(mois.categories, l.categorieId) : '';
   if (cat) infos.push(esc(cat));
   if (l.echeance) infos.push(`échéance ${l.echeance.numero}/${l.echeance.total}`);
   if (l.sousPostes && l.sousPostes.length) infos.push(`${l.sousPostes.length} sous-postes`);
@@ -291,9 +473,8 @@ function sousTexteLigne(mois, l) {
 
 function vueFrais() {
   const mois = moisAffiche();
-  if (!mois) return pasDeMois('Frais');
+  if (!mois) return pasDeMois('Frais', 'frais');
   const ex = extras(mois);
-  const t = C.montantsMois(mois, ex);
   const projEnv = ex.filter((x) => x.mode === 'enveloppe');
   const s = C.sectionsFrais(mois);
   const auj = aujourdhui();
@@ -302,11 +483,12 @@ function vueFrais() {
   const ligneADebiter = (l) => {
     const date = C.dateDebitPrevue(mois.cle, l.jour, C.moisDecale(mois) ? D.periodeDe(donnees, mois) : null);
     const enRetard = date && auj > date;
-    const sous = sousTexteLigne(mois, l);
+    const sous = sousTexteLigne(mois, l, { categorie: false });
+    const quand = date ? C.dateRelative(date, auj, { avenir: true }) : 'sans date';
     return `<div class="cellule" data-test-ligne="${esc(l.libelle)}">
-      <span class="pastille orange${enRetard ? ' plein' : ''}" aria-label="${l.jour ? `le ${l.jour}` : 'sans date'}">${l.jour || '·'}</span>
+      <span class="pastille orange${enRetard ? ' plein' : ''}" aria-label="${l.jour ? `le ${l.jour}` : 'sans date'}">${l.jour || svg(choisirIcone([l.libelle], 'frais'))}</span>
       <button class="cellule-texte lien" data-action="detail-ligne" data-ligne="${esc(l.id)}"><span>${esc(l.libelle)}</span>
-        <small>${l.jour ? `le ${l.jour}` : 'sans date'}${sous ? `, ${sous}` : ''}</small></button>
+        <small>${enRetard ? `<strong class="orange-texte">${quand}</strong>` : quand}${sous ? `, ${sous}` : ''}</small></button>
       <span class="chiffres orange-texte">${fm(C.restantLigne(l))}</span>
       <button class="coche" data-action="debite" data-ligne="${esc(l.id)}" aria-label="Marquer ${esc(l.libelle)} comme débité"></button>
     </div>`;
@@ -315,11 +497,12 @@ function vueFrais() {
     const dep = C.depenseLigne(l);
     const rest = C.restantLigne(l);
     return `<div class="cellule enveloppe" data-test-ligne="${esc(l.libelle)}">
+      <span class="pastille ${rest > 0 ? 'vert' : 'rouge'}">${svg(choisirIcone([l.libelle], 'enveloppe'))}</span>
       <button class="cellule-texte lien" data-action="detail-ligne" data-ligne="${esc(l.id)}"><span>${esc(l.libelle)}</span>
-        <small>${fm(dep)} dépensés sur ${fm(l.prevu)}${sousTexteLigne(mois, l) ? `, ${sousTexteLigne(mois, l)}` : ''}</small>
-        ${jauge(dep, l.prevu, 'vert')}</button>
+        <small>${fm(dep)} sur ${fm(l.prevu)}</small>
+        ${jauge(dep, l.prevu, 'vert', `env-${l.id}`)}</button>
       <span class="chiffres ${rest > 0 ? 'positif' : 'negatif'}">${fm(rest)}</span>
-      <button class="plus-petit" data-action="ajouter-mouvement" data-ligne="${esc(l.id)}" aria-label="Ajouter une dépense à ${esc(l.libelle)}">+</button>
+      <button class="plus-petit" data-action="ajouter-mouvement" data-ligne="${esc(l.id)}" aria-label="Ajouter une dépense à ${esc(l.libelle)}">${svg('plus')}</button>
     </div>`;
   };
   const ligneDebitee = (l) => {
@@ -327,44 +510,40 @@ function vueFrais() {
     const rest = C.restantLigne(l);
     const dates = [...l.mouvements].map((m) => m.date).sort();
     return `<div class="cellule passe" data-test-ligne="${esc(l.libelle)}">
-      <span class="pastille gris" aria-hidden="true">${l.jour || '·'}</span>
+      <span class="pastille gris" aria-hidden="true">${l.jour || svg(choisirIcone([l.libelle], 'frais'))}</span>
       <button class="cellule-texte lien" data-action="detail-ligne" data-ligne="${esc(l.id)}"><span>${esc(l.libelle)}</span>
         <small>débité le ${C.formatDateCourte(dates[dates.length - 1])}${rest !== 0 ? `, ${rest < 0 ? 'dépassement' : 'reste'} ${fm(Math.abs(rest))}` : ''}</small></button>
       ${montantMoins(dep)}
     </div>`;
   };
+  const caseRecap = (cible, nom, classe, texte) => `<button class="recap-case" data-action="aller" data-cible="${cible}"><span>${nom}</span><strong class="chiffres ${classe}">${texte}</strong></button>`;
 
   return `${enteteMois(mois, 'Frais')}
     <div class="recap">
-      <div><span>À débiter</span><strong class="chiffres orange-texte">${fm(s.totalADebiter)}</strong></div>
-      <div><span>Enveloppes</span><strong class="chiffres ${s.restantEnveloppes > 0 ? 'positif' : 'negatif'}">${fm(s.restantEnveloppes)}</strong></div>
-      <div><span>Déjà débité</span><strong class="chiffres depense">${s.totalDebite > 0 ? '−' : ''}${fm(s.totalDebite)}</strong></div>
+      ${caseRecap('f-debiter', 'À débiter', 'orange-texte', fm(s.totalADebiter))}
+      ${caseRecap('f-enveloppes', 'Enveloppes', s.restantEnveloppes > 0 ? 'positif' : 'negatif', fm(s.restantEnveloppes))}
+      ${caseRecap('f-debite', 'Déjà débité', 'depense', `${s.totalDebite > 0 ? '−' : ''}${fm(s.totalDebite)}`)}
     </div>
-    ${s.aDebiter.length ? `<h2 class="titre-section orange-texte">À débiter <span class="compte orange">${s.aDebiter.length}</span></h2>
+    ${s.aDebiter.length ? `<h2 class="titre-section" id="f-debiter">À débiter <span class="compte orange">${s.aDebiter.length}</span></h2>
       <div class="groupe">${s.aDebiter.map(ligneADebiter).join('')}</div>
-      <p class="aide marge">Touchez le rond quand le débit apparaît sur votre compte.</p>` : ''}
-    ${s.enveloppes.length ? `<h2 class="titre-section vert-texte">Enveloppes <span class="compte vert">${s.enveloppes.length}</span></h2><div class="groupe">${s.enveloppes.map(ligneEnveloppe).join('')}</div>` : ''}
-    ${projEnv.length ? `<h2 class="titre-section cobalt-texte">Projets intégrés <span class="compte cobalt">${projEnv.length}</span></h2>
+      <p class="aide marge">Touchez le rond quand le débit est passé.</p>` : (s.debites.length ? `<div class="groupe" id="f-debiter"><div class="cellule"><span class="pastille vert">${svg('coche')}</span>
+        <span class="cellule-texte"><span>Tout est débité</span><small>plus aucun prélèvement à attendre ce mois-ci</small></span></div></div>` : '')}
+    ${s.enveloppes.length ? `<h2 class="titre-section" id="f-enveloppes">Enveloppes <span class="compte vert">${s.enveloppes.length}</span></h2><div class="groupe">${s.enveloppes.map(ligneEnveloppe).join('')}</div>` : ''}
+    ${projEnv.length ? `<h2 class="titre-section">Projets intégrés <span class="compte violet">${projEnv.length}</span></h2>
       <div class="groupe">${projEnv.map((x) => `<button class="cellule" data-action="ouvrir-projet" data-id="${esc(x.id)}">
-        <span class="pastille cobalt">${esc(x.nom.charAt(0).toUpperCase())}</span>
-        <span class="cellule-texte"><span>${esc(x.nom)}</span><small>${fm(x.depense)} dépensés sur ${fm(x.part)} ce mois-ci</small>${jauge(x.depense, x.part, 'vert')}</span>
+        <span class="pastille violet">${svg(choisirIcone([x.nom], 'projets'))}</span>
+        <span class="cellule-texte"><span>${esc(x.nom)}</span><small>${fm(x.depense)} sur ${fm(x.part)} ce mois-ci</small>${jauge(x.depense, x.part, 'violet')}</span>
         <span class="chiffres ${x.restant > 0 ? 'positif' : 'negatif'}">${fm(x.restant)}</span><span class="chevron" aria-hidden="true"></span></button>`).join('')}</div>` : ''}
-    ${s.debites.length ? `<h2 class="titre-section rouge-texte">Déjà débité <span class="compte rouge">${s.debites.length}</span></h2>
+    ${s.debites.length ? `<h2 class="titre-section" id="f-debite">Déjà débité <span class="compte rouge">${s.debites.length}</span></h2>
       <div class="groupe">${s.debites.map(ligneDebitee).join('')}</div>` : ''}
     ${mois.lignes.length ? '' : '<div class="groupe"><p class="vide">Aucune ligne ce mois-ci.</p></div>'}
-    <div class="groupe"><button class="cellule lien-action" data-action="ajouter-ligne-mois">+ Ajouter une ligne pour ce mois</button></div>
-    ${groupes.length ? `<details class="groupe pad"><summary>Sous-totaux par catégorie</summary>
-      ${groupes.map((g) => `<div class="rangee"><span>${esc(g.categorie ? g.categorie.nom : 'Sans catégorie')}</span>
-        <span class="chiffres doux">${fm(g.prevu)} prévus, reste <span class="${cls(g.restant)}">${fm(g.restant)}</span></span></div>`).join('')}</details>` : ''}
-    <h2 class="titre-section">Le mois</h2>
-    <div class="groupe">
-      <div class="cellule"><span class="cellule-texte">Paye</span><strong class="chiffres">${fm(t.paye)}</strong></div>
-      <div class="cellule"><span class="cellule-texte">Frais prévus</span><strong class="chiffres">${fm(t.fraisPrevus)}</strong></div>
-      <div class="cellule"><span class="cellule-texte">Budget loisirs</span><strong class="chiffres">${fm(t.loisirsBudget)}</strong></div>
-      ${t.misDeCote ? `<div class="cellule"><span class="cellule-texte"><span>Mis de côté pour les projets</span><small>${ex.filter((x) => x.mode === 'cote').map((x) => esc(x.nom)).join(', ')}</small></span><strong class="chiffres">${fm(t.misDeCote)}</strong></div>` : ''}
-      <div class="cellule"><span class="cellule-texte">Reste prévu</span><strong class="chiffres ${t.restePrevu >= 0 ? 'positif' : 'negatif'}">${t.restePrevu > 0 ? '+' : ''}${fm(t.restePrevu)}</strong></div>
-      <button class="cellule lien-action" data-action="parametres-mois">Modifier la paye, les loisirs ou les dates</button>
-    </div>`;
+    <div class="groupe"><button class="cellule lien-action" data-action="ajouter-ligne-mois">${svg('plus')}Ajouter une ligne pour ce mois</button></div>
+    ${groupes.length > 1 ? `<details class="groupe pad pliable"><summary>Sous-totaux par catégorie</summary>
+      ${groupes.map((g) => `<div class="rangee"><span class="cellule-texte"><span>${esc(g.categorie ? g.categorie.nom : 'Sans catégorie')}</span><small>${fm(g.prevu)} prévus</small></span>
+        <span class="doux petit">reste <strong class="chiffres${cls(g.restant)}">${fm(g.restant)}</strong></span></div>`).join('')}</details>` : ''}
+    <h2 class="titre-section">Votre paye ce mois-ci</h2>
+    ${htmlRepartition(mois, ex)}
+    <div class="boutons"><button data-action="parametres-mois">Modifier la paye, les loisirs ou les dates</button></div>`;
 }
 
 function ouvrirDetailLigne(id) {
@@ -375,73 +554,89 @@ function ouvrirDetailLigne(id) {
   const rest = C.restantLigne(l);
   const debit = C.estTypeDebit(l);
   const mvts = [...l.mouvements].sort((a, b) => (a.date < b.date ? 1 : -1));
-  const sous = sousTexteLigne(mois, l);
+  const cat = categorieNom(mois.categories, l.categorieId);
   const form = feuille(l.libelle, `
-    <p class="aide">${C.TYPES[l.type]}${l.jour ? `, le ${l.jour}` : ''}${sous ? `, ${sous}` : ''}</p>
     <div class="recap">
       <div><span>Prévu</span><strong class="chiffres">${fm(l.prevu)}</strong></div>
-      <div><span>${debit ? 'Débité' : 'Dépensé'}</span><strong class="chiffres">${fm(dep)}</strong></div>
-      <div><span>Restant</span><strong class="chiffres${cls(rest)}">${fm(rest)}</strong></div>
+      <div><span>${debit ? 'Débité' : 'Dépensé'}</span><strong class="chiffres${dep ? ' depense' : ''}">${dep > 0 ? '−' : ''}${fm(Math.abs(dep))}</strong></div>
+      <div><span>Restant</span><strong class="chiffres ${rest > 0 ? 'positif' : cls(rest)}">${fm(rest)}</strong></div>
     </div>
-    ${l.sousPostes && l.sousPostes.length ? `<h3 class="titre-section">Sous-postes</h3><div class="groupe">
-      ${l.sousPostes.map((s) => `<div class="cellule"><span class="cellule-texte">${esc(s.libelle)}</span><span class="chiffres">${fm(s.montant)}</span></div>`).join('')}</div>` : ''}
-    <h3 class="titre-section">Mouvements</h3>
-    <div class="groupe">${mvts.length ? mvts.map((m) => ligneMouvement({ ...m, ligneId: l.id, destination: l.libelle }, { avecDestination: false })).join('')
-    : `<p class="vide">${debit ? 'Pas encore débité.' : 'Aucune dépense.'}</p>`}</div>
+    ${debit ? '' : `<div style="margin:0 4px 6px">${jauge(dep, l.prevu, 'vert')}</div>`}
     <div class="boutons">
       ${debit && !mvts.length ? `<button type="button" class="principal" data-action="debite" data-ligne="${esc(l.id)}">Débité (${fm(l.prevu)})</button>` : ''}
-      <button type="button" data-action="ajouter-mouvement" data-ligne="${esc(l.id)}">${debit ? (mvts.length ? '+ Autre mouvement' : 'Autre montant') : '+ Dépense'}</button>
+      <button type="button" class="${debit ? '' : 'principal'}" data-action="ajouter-mouvement" data-ligne="${esc(l.id)}">${debit ? (mvts.length ? '+ Autre mouvement' : 'Autre montant') : '+ Dépense'}</button>
     </div>
-    <div class="boutons"><button type="button" class="discret" data-action="modifier-ligne-mois" data-ligne="${esc(l.id)}">Modifier ou retirer la ligne</button></div>`);
+    ${l.sousPostes && l.sousPostes.length ? `<h3 class="titre-section">Sous-postes</h3><div class="groupe">
+      ${l.sousPostes.map((s) => `<div class="cellule"><span class="pastille gris">${svg(choisirIcone([s.libelle], 'frais'))}</span><span class="cellule-texte"><span>${esc(s.libelle)}</span></span><span class="chiffres">${fm(s.montant)}</span></div>`).join('')}</div>` : ''}
+    <h3 class="titre-section">${debit ? 'Mouvements' : 'Dépenses'}</h3>
+    <div class="groupe">${mvts.length ? mvts.map((m) => ligneMouvement({ ...m, ligneId: l.id, destination: l.libelle }, { avecDestination: false })).join('')
+    : `<p class="vide">${debit ? 'Pas encore débité.' : 'Aucune dépense.'}</p>`}</div>
+    <div class="groupe"><button type="button" class="cellule lien-action" data-action="modifier-ligne-mois" data-ligne="${esc(l.id)}">Modifier ou retirer la ligne</button></div>`, {
+    sousTitre: [C.TYPES[l.type], l.jour ? `le ${l.jour}` : '', cat, l.echeance ? `échéance ${l.echeance.numero}/${l.echeance.total}` : '', l.modeleId ? '' : 'ce mois seulement'].filter(Boolean).join(', '),
+  });
   form.addEventListener('click', (e) => {
     if (e.target.closest('[data-action]')) fermerFeuilles();
   }, true);
 }
 
-function pasDeMois(titre) {
-  return `<header class="titre-ecran"><h1>${esc(titre)}</h1></header>
-    <div class="groupe pad vide"><p>Aucun mois pour l'instant.</p>
-    <button class="principal" data-action="nouveau-mois">Créer ${esc(C.libelleMois(D.cleProposee(donnees)))}</button></div>`;
+/** Écran sans contenu : une icône, une phrase, un bouton. */
+function etatVide(icone, titre, texte, bouton, couleur = '') {
+  return `<div class="groupe vide"><span class="pastille ${couleur}">${svg(icone)}</span><h3>${titre}</h3><p>${texte}</p>${bouton ? `<div class="boutons">${bouton}</div>` : ''}</div>`;
+}
+function pasDeMois(titre, icone) {
+  return `${entete(titre)}${etatVide(icone, 'Aucun mois pour l\'instant', 'Créez votre premier mois pour commencer le suivi.',
+    `<button class="principal" data-action="nouveau-mois">Créer ${esc(C.libelleMois(D.cleProposee(donnees)))}</button>`)}`;
 }
 
 // ---------- Loisirs ----------
 
 function vueLoisirs() {
   const mois = moisAffiche();
-  if (!mois) return pasDeMois('Loisirs');
+  if (!mois) return pasDeMois('Loisirs', 'loisirs');
   const auj = aujourdhui();
   const t = C.montantsMois(mois);
   const l = C.etatLoisirs(mois, D.payeDateSuivant(donnees, mois.cle), auj, D.periodeDe(donnees, mois));
   const enCours = D.moisEnCours(donnees);
   const estCourant = enCours && enCours.cle === mois.cle;
-  const termine = auj >= l.periode.fin;
-  return `${enteteMois(mois, 'Loisirs')}
-    <section class="resume-loisirs">
-      <p class="hero-libelle">Il vous reste ce mois-ci</p>
-      <p class="resume-montant chiffres${cls(t.loisirsRestants)}">${fm(t.loisirsRestants)}</p>
-      ${jauge(t.loisirsDepenses, t.loisirsBudget)}
-      <div class="rangee petit doux" style="margin-top:8px"><span>${fm(t.loisirsDepenses)} dépensés</span><span>budget ${fm(t.loisirsBudget)}</span></div>
-      ${l.depassementMois > 0 ? `<p class="aide negatif">Dépassement du mois : ${fm(l.depassementMois)}</p>` : ''}
-    </section>
-    <p class="aide marge">${l.semaines.length} semaines de ${fm(l.semaines[0].base)}. ${esc(phraseNonDepense(l.regles.nonDepense))} ${esc(phraseDepassement(l.regles.depassement))} <a href="#reglages">Changer les règles</a></p>
-    ${l.semaines.map((s, i) => {
-    const courante = estCourant && i === l.indexCourant;
-    const passee = termine || (l.indexCourant !== null && i < l.indexCourant) || !estCourant;
-    const aVenir = estCourant && !termine && l.indexCourant !== null && i > l.indexCourant;
-    const etat = courante ? '<span class="badge">en cours</span>' : (aVenir ? '<span class="badge gris">à venir</span>' : '');
-    return `<section class="semaine${courante ? ' courante' : ''}${aVenir ? ' a-venir' : ''}" data-test-semaine="${s.numero}">
+  const ic = estCourant ? l.indexCourant : null;
+  const numCourant = ic === null ? 0 : ic + 1;
+
+  const dates = (s) => `${jourCourt(s.debut)} au ${jourCourt(s.fin)}`;
+  const chiffres = (s) => `<p class="semaine-chiffres"><span><strong class="chiffres">${fm(s.depense)}</strong> dépensés</span><span>budget <strong class="chiffres${cls(s.budget)}">${fm(s.budget)}</strong></span></p>
+      ${s.ajustement ? `<p class="semaine-report${s.ajustement > 0 ? ' plus' : ''}">${fm(s.base)} ${s.ajustement > 0 ? '+' : '−'} ${fm(Math.abs(s.ajustement))} ${s.ajustement > 0 ? 'non dépensés avant' : 'dépassés avant'}</p>` : ''}`;
+  const depenses = (s) => `${s.mouvements.map((m) => ligneMouvement({ ...m, ligneId: '', destination: 'Loisirs' }, { avecDestination: false })).join('')}
+      <button class="cellule lien-action" data-action="saisie" data-date="${auj >= s.debut && auj <= s.fin ? auj : s.debut}">${svg('plus')}Ajouter une dépense</button>`;
+  const reste = (s, etiquette) => `<div class="semaine-reste"><strong class="chiffres${cls(s.restant)}">${fm(s.restant)}</strong><small>${s.restant < 0 ? 'dépassé' : etiquette}</small></div>`;
+
+  const courante = (s) => `<section class="semaine courante" id="semaine-${s.numero}" data-test-semaine="${s.numero}">
       <div class="semaine-tete">
-        <div><h3>Semaine ${s.numero} ${etat}</h3>
-          <small>${C.formatDateLongue(s.debut).slice(0, -5)} au ${C.formatDateLongue(s.fin).slice(0, -5)}</small></div>
-        <div class="semaine-reste"><strong class="chiffres${cls(s.restant)}">${fm(s.restant)}</strong><small>${s.restant < 0 ? 'dépassé' : (passee && !courante ? 'non dépensé' : 'à dépenser')}</small></div>
+        <div class="semaine-ligne"><div><h3>${auj < s.debut ? `Semaine ${s.numero}` : 'Cette semaine'}</h3><small>${dates(s)}</small></div>${reste(s, 'à dépenser')}</div>
+        ${jauge(s.depense, s.budget, '', `sem-${mois.cle}-${s.numero}`)}${chiffres(s)}
       </div>
-      <div class="semaine-chiffres"><span>Budget <strong class="chiffres${cls(s.budget)}">${fm(s.budget)}</strong></span><span>Dépensé <strong class="chiffres">${fm(s.depense)}</strong></span></div>
-      ${s.ajustement ? `<p class="semaine-report${s.ajustement > 0 ? ' plus' : ''}">${fm(s.base)} ${s.ajustement > 0 ? '+' : '−'} ${fm(Math.abs(s.ajustement))} ${s.ajustement > 0 ? 'non dépensés avant' : 'dépassés avant'}</p>` : ''}
-      ${jauge(s.depense, s.budget)}
-      <div class="groupe">${s.mouvements.map((m) => ligneMouvement({ ...m, ligneId: '', destination: 'Loisirs' }, { avecDestination: false })).join('')}
-        <button class="cellule lien-action" data-action="saisie" data-date="${auj >= s.debut && auj <= s.fin ? auj : s.debut}">+ Ajouter une dépense</button></div>
-    </section>`;
-  }).join('')}`;
+      <div class="semaine-corps">${depenses(s)}</div></section>`;
+  // Les autres semaines sont repliées : un toucher montre leurs dépenses.
+  const pliee = (s, etiquette) => {
+    const cle = `${mois.cle}-${s.numero}`;
+    return `<details class="semaine" id="semaine-${s.numero}" data-semaine="${cle}" data-test-semaine="${s.numero}" ${etat.semaines.get(cle) ? 'open' : ''}>
+      <summary><div class="semaine-ligne"><div><h3>Semaine ${s.numero}</h3><small>${dates(s)}</small></div>${reste(s, etiquette)}<span class="chevron" aria-hidden="true"></span></div>
+        ${jauge(s.depense, s.budget)}</summary>
+      <div class="semaine-corps">${chiffres(s)}${depenses(s)}</div></details>`;
+  };
+  const passees = l.semaines.filter((s, i) => ic === null || i < ic);
+  const avenir = l.semaines.filter((s, i) => ic !== null && i > ic);
+  return `${enteteMois(mois, 'Loisirs')}
+    <section class="resume">
+      <p class="resume-libelle">${estCourant && ic !== null ? 'Il vous reste ce mois-ci' : 'Il restait à la fin du mois'}</p>
+      <p class="resume-montant chiffres${cls(t.loisirsRestants)}" ${anime(`resume-${mois.cle}`, t.loisirsRestants)}>${fmGrand(t.loisirsRestants)}</p>
+      <p class="resume-sous">${fm(t.loisirsDepenses)} dépensés sur ${fm(t.loisirsBudget)}${l.depassementMois > 0 ? `. <strong class="negatif">Dernière semaine dépassée de ${fm(l.depassementMois)}</strong>` : ''}</p>
+      <div class="frise">${l.semaines.map((s) => `<button class="${s.numero === numCourant ? 'courante' : ''}" data-action="aller" data-cible="semaine-${s.numero}" aria-label="Voir la semaine ${s.numero}">
+        ${jauge(s.depense, s.budget)}<span>Sem. ${s.numero}</span></button>`).join('')}</div>
+    </section>
+    ${ic === null ? '' : courante(l.semaines[ic])}
+    ${avenir.length ? `<h2 class="titre-section">À venir</h2>${avenir.map((s) => pliee(s, 'à dépenser')).join('')}` : ''}
+    ${passees.length ? `<h2 class="titre-section">${ic === null ? 'Semaine par semaine' : 'Semaines passées'}</h2>${passees.map((s) => pliee(s, 'non dépensé')).join('')}` : ''}
+    <p class="aide marge">${l.semaines.length} semaines de ${fm(l.semaines[0].base)}. ${esc(phraseNonDepense(l.regles.nonDepense))} ${esc(phraseDepassement(l.regles.depassement))}</p>
+    <button class="discret" data-action="regles">Changer les règles</button>`;
 }
 
 // ---------- Modèle ----------
@@ -457,116 +652,109 @@ function vueModele() {
   const r = C.modeleRange(m);
   const reference = (D.moisEnCours(donnees) || { cle: D.cleProposee(donnees) }).cle;
   const total = r.totalDebits + r.totalEnveloppes;
-  const ligneModele = (l, liste, i) => {
+  const ligneModele = (l) => {
     const cat = categorieNom(m.categories, l.categorieId);
-    let pastille = l.jour ? String(l.jour) : esc(l.libelle.charAt(0).toUpperCase());
     let info = [l.type === 'enveloppe' ? (cat ? '' : 'sans catégorie') : (l.jour ? `le ${l.jour}` : 'sans date'), cat ? esc(cat) : '',
       l.sousPostes && l.sousPostes.length ? `${l.sousPostes.length} sous-postes` : ''].filter(Boolean).join(', ');
     let badgeEtat = '';
     if (l.type === 'echelonne') {
       const et = C.etatEchelonne(l, reference);
       const k = C.ecartMois(l.moisDepart, reference) + 1;
-      pastille = et === 'en-cours' ? `${k}/${l.nbEcheances}` : '·';
-      info = `${l.nbEcheances} fois dès ${esc(C.libelleMois(l.moisDepart).toLowerCase())}${l.jour ? `, le ${l.jour}` : ''}`;
-      badgeEtat = et === 'en-cours' ? '' : `<span class="badge gris">${et === 'a-venir' ? 'à venir' : 'terminé'}</span>`;
+      info = `${et === 'en-cours' ? `échéance ${k}/${l.nbEcheances}` : `${l.nbEcheances} fois`} dès ${esc(C.libelleMois(l.moisDepart).toLowerCase())}${l.jour ? `, le ${l.jour}` : ''}`;
+      badgeEtat = et === 'en-cours' ? '' : ` <span class="badge gris">${et === 'a-venir' ? 'à venir' : 'terminé'}</span>`;
     }
-    return `<div class="cellule${l.type === 'echelonne' && badgeEtat ? ' passe' : ''}">
-      <span class="pastille ${l.type === 'enveloppe' ? 'vert' : (l.type === 'echelonne' ? 'cobalt' : 'orange')}${pastille.length > 2 ? ' etroite' : ''}">${pastille}</span>
-      <button class="cellule-texte lien" data-action="modifier-ligne-modele" data-ligne="${esc(l.id)}"><span>${esc(l.libelle)} ${badgeEtat}</span><small>${info}</small></button>
+    const [couleur, icone] = { enveloppe: ['vert', 'enveloppe'], echelonne: ['cobalt', 'carte'] }[l.type] || ['orange', 'frais'];
+    return `<div class="cellule${badgeEtat ? ' passe' : ''}">
+      <span class="pastille ${couleur}">${svg(choisirIcone([l.libelle], icone))}</span>
+      <button class="cellule-texte lien" data-action="modifier-ligne-modele" data-ligne="${esc(l.id)}"><span>${esc(l.libelle)}${badgeEtat}</span><small>${info}</small></button>
       <span class="chiffres">${fm(l.prevu)}</span>
       <span class="chevron" aria-hidden="true"></span></div>`;
   };
   const r0 = C.reglesCompletes(donnees.regles);
+  const liste = (titre, couleur, lignes, somme, type, ajout) => `<h2 class="titre-section">${titre} <span class="compte ${couleur}">${lignes.length}</span>${lignes.length ? `<span class="total-section chiffres">${fm(somme)}</span>` : ''}</h2>
+    <div class="groupe">${lignes.map(ligneModele).join('')}
+      <button class="cellule lien-action" data-action="ajouter-ligne-modele" data-type="${type}">${svg('plus')}${ajout}</button></div>`;
   return `<a class="retour" href="#reglages">Réglages</a>
-    ${modeleASauvegarder() ? `<div class="bandeau rappel-modele"><span><strong>Modèle modifié.</strong> Sauvegardez-le pour ne pas le perdre.</span>
+    ${modeleASauvegarder() ? `<div class="bandeau"><span><strong>Modèle modifié.</strong> Sauvegardez-le pour ne pas le perdre.</span>
       <button class="petit-bouton principal" data-action="exporter">Sauvegarder</button></div>` : ''}
-    <header class="titre-ecran"><h1>Modèle</h1>
-      <p>La base de chaque nouveau mois : <strong class="chiffres">${fm(total)}</strong> de frais permanents</p></header>
-    ${m.lignes.length ? '' : `<div class="groupe pad carte-regles-debut">
+    ${entete('Modèle', `La base de chaque nouveau mois : <strong class="chiffres">${fm(total)}</strong> de frais permanents`, { reglages: false })}
+    ${m.lignes.length ? '' : `<div class="groupe pad">
       <h3>Avant de commencer : vos règles</h3>
-      <ul class="etapes">
+      <ul class="puces-texte">
         <li>Le mois commence ${esc(phrasePaye(r0.paye))}.</li>
         <li>${esc(phraseNonDepense(r0.nonDepense))}</li>
         <li>${esc(phraseDepassement(r0.depassement))}</li>
       </ul>
-      <div class="boutons"><button class="principal" data-action="regles" data-premier="1">${donnees.reglesChoisies ? 'Revoir mes règles' : 'Choisir mes règles'}</button></div>
+      <div class="boutons" style="margin-bottom:0"><button data-action="regles" data-premier="1">${donnees.reglesChoisies ? 'Revoir mes règles' : 'Choisir mes règles'}</button></div>
     </div>`}
-    <details class="groupe pad" ${m.lignes.length ? '' : 'open'}><summary>Comment remplir le modèle ?</summary>
+    <details class="groupe pad pliable" ${m.lignes.length ? '' : 'open'}><summary>Comment remplir le modèle ?</summary>
       <p><strong>Une ligne = un mouvement sur votre relevé bancaire.</strong></p>
-      <ul class="etapes">
+      <ul class="puces-texte">
         <li><strong>Débit unique</strong> : part en une fois, un jour précis (loyer, abonnement).</li>
         <li><strong>Enveloppe</strong> : se dépense en plusieurs fois (courses, coiffeur).</li>
         <li><strong>Sous-postes</strong> : le détail d'<em>un seul</em> débit qui paie plusieurs choses (virement compte joint = courses + électricité + assurance).</li>
         <li><strong>Catégorie</strong> : un simple rangement avec sous-total. Deux prélèvements Free à des jours différents = deux lignes, rangées dans la catégorie « Free ».</li>
       </ul>
       <p class="aide">Modifier le modèle ne change pas les mois déjà créés.</p></details>
-    <h2 class="titre-section orange-texte">Débits <span class="compte orange">${r.debits.length}</span><span class="total-section chiffres">${fm(r.totalDebits)}</span></h2>
-    <div class="groupe">${r.debits.map((l, i) => ligneModele(l, r.debits, i)).join('')}
-      <button class="cellule lien-action" data-action="ajouter-ligne-modele" data-type="debit">+ Ajouter un débit</button></div>
-    <h2 class="titre-section vert-texte">Enveloppes <span class="compte vert">${r.enveloppes.length}</span><span class="total-section chiffres">${fm(r.totalEnveloppes)}</span></h2>
-    <div class="groupe">${r.enveloppes.map((l, i) => ligneModele(l, r.enveloppes, i)).join('')}
-      <button class="cellule lien-action" data-action="ajouter-ligne-modele" data-type="enveloppe">+ Ajouter une enveloppe</button></div>
-    <h2 class="titre-section">Paiements en plusieurs fois <span class="compte">${r.echelonnes.length}</span><span class="total-section chiffres">${fm(r.totalEchelonnes)}</span></h2>
-    <div class="groupe">${r.echelonnes.map((l, i) => ligneModele(l, r.echelonnes, i)).join('')}
-      <button class="cellule lien-action" data-action="ajouter-ligne-modele" data-type="echelonne">+ Ajouter un paiement en plusieurs fois</button></div>
-    <p class="aide marge">Chaque liste est classée du plus gros au plus petit montant.</p>
+    ${liste('Débits', 'orange', r.debits, r.totalDebits, 'debit', 'Ajouter un débit')}
+    ${liste('Enveloppes', 'vert', r.enveloppes, r.totalEnveloppes, 'enveloppe', 'Ajouter une enveloppe')}
+    ${liste('En plusieurs fois', '', r.echelonnes, r.totalEchelonnes, 'echelonne', 'Ajouter un paiement en plusieurs fois')}
     <h2 class="titre-section">Catégories <span class="compte">${m.categories.length}</span>
       ${m.categories.length > 1 ? `<button class="lien-titre" data-action="reordonner">${etat.reordonner ? 'Terminé' : 'Réordonner'}</button>` : ''}</h2>
     <div class="groupe">${m.categories.map((c, i) => {
     const n = m.lignes.filter((l) => l.categorieId === c.id).length;
     return `<div class="cellule">
-        <button class="cellule-texte lien" data-action="renommer-categorie" data-id="${esc(c.id)}"><span>${esc(c.nom)}</span><small>${n} ligne${n > 1 ? 's' : ''}</small></button>
+        <button class="cellule-texte lien" data-action="renommer-categorie" data-id="${esc(c.id)}"><span>${esc(c.nom)}</span><small>${pluriel(n, 'ligne')}</small></button>
         ${etat.reordonner ? boutonsOrdre('deplacer-categorie', 'data-id', c.id, i, m.categories.length) : '<span class="chevron" aria-hidden="true"></span>'}</div>`;
   }).join('')}
-      <button class="cellule lien-action" data-action="ajouter-categorie">+ Ajouter une catégorie</button></div>
+      <button class="cellule lien-action" data-action="ajouter-categorie">${svg('plus')}Ajouter une catégorie</button></div>
     <p class="aide marge">Les catégories rangent les lignes avec un sous-total. Vous pouvez aussi en créer une depuis le formulaire d'une ligne.</p>`;
 }
 
 // ---------- Projets (budgets à part) ----------
 
 function texteModeProjet(p) {
-  if (!C.projetIntegre(p)) return 'À part : ne compte dans aucun mois';
+  if (!C.projetIntegre(p)) return 'À part, ne compte dans aucun mois';
   const noms = [...p.mois].sort().map((c) => C.libelleMois(c));
   return `${p.mode === 'cote' ? 'Mis de côté' : 'En enveloppe'} sur ${noms.join(', ')}`;
 }
 
 function vueProjets() {
   const liste = donnees.projets || [];
-  return `<header class="titre-ecran"><h1>Projets</h1><p>Des budgets à part : cadeaux, fête, vacances…</p></header>
-    <div class="boutons" style="margin-top:0"><button class="principal" data-action="nouveau-projet">+ Nouveau projet</button></div>
-    ${liste.length ? liste.map((p) => {
+  const ajout = (classe) => `<button class="${classe}" data-action="nouveau-projet">${svg('plus')}Nouveau projet</button>`;
+  return `${entete('Projets', 'Cadeaux, fête, vacances : à part du mois.')}
+    ${liste.length ? `${liste.map((p) => {
     const e = C.etatProjet(p);
+    const fini = e.nbPostes > 0 && e.nbPayes === e.nbPostes;
     return `<button class="carte-projet" data-action="ouvrir-projet" data-id="${esc(p.id)}">
-        <span class="carte-projet-tete"><span class="carte-projet-nom">${esc(p.nom)}</span><span class="chevron" aria-hidden="true"></span></span>
-        <span class="carte-projet-mode${C.projetIntegre(p) ? ' integre' : ''}">${esc(texteModeProjet(p))}</span>
-        <span class="carte-projet-chiffres"><span><small>Budget</small><strong class="chiffres">${fm(e.total)}</strong></span>
-          <span><small>Dépensé</small><strong class="chiffres depense">${e.paye ? '−' : ''}${fm(e.paye)}</strong></span>
-          <span><small>Restant</small><strong class="chiffres ${e.restant > 0 ? 'positif' : (e.restant < 0 ? 'negatif' : '')}">${fm(e.restant)}</strong></span></span>
-        ${jauge(e.paye, e.total, 'vert')}
-        <span class="carte-projet-pied">${e.nbPayes} sur ${e.nbPostes} payé${e.nbPayes > 1 ? 's' : ''}</span>
+        <span class="carte-projet-tete"><span class="pastille violet">${svg(choisirIcone([p.nom], 'projets'))}</span>
+          <span class="cellule-texte"><span>${esc(p.nom)}</span><small>${esc(texteModeProjet(p))}</small></span><span class="chevron" aria-hidden="true"></span></span>
+        <span class="carte-projet-bas"><span><strong class="chiffres ${e.restant > 0 ? 'positif' : (e.restant < 0 ? 'negatif' : '')}">${fmGrand(e.restant)}</strong> ${fini ? 'non dépensés' : 'restants'}</span><span>sur <span class="chiffres">${fm(e.total)}</span></span></span>
+        ${jauge(e.paye, e.total, 'violet')}
+        <span class="carte-projet-bas"><span>${fini ? 'Tout est payé' : `${e.nbPayes} sur ${e.nbPostes} payé${e.nbPayes > 1 ? 's' : ''}`}</span>${e.paye ? `<span class="chiffres depense">−${fm(e.paye)}</span>` : ''}</span>
       </button>`;
-  }).join('') : `<div class="groupe pad vide"><p><strong>Aucun projet pour l'instant.</strong></p>
-      <p>Un projet sert à prévoir une dépense exceptionnelle, par exemple les cadeaux de Noël : une ligne par personne, puis vous cochez au fur et à mesure des achats.</p>
-      <p class="aide">Par défaut, un projet reste à part et ne touche à aucun calcul du mois.</p></div>`}`;
+  }).join('')}<div class="boutons">${ajout('')}</div>`
+    : etatVide('projets', 'Prévoyez une grosse dépense', 'Par exemple les cadeaux de Noël : une ligne par personne, puis vous cochez au fur et à mesure des achats. Un projet reste à part et ne touche à aucun calcul du mois, sauf si vous le décidez.', ajout('principal'), 'violet')}`;
 }
 
 function vueProjet() {
   const p = projetOuvert();
-  if (!p) return `<a class="retour" href="#projets">Projets</a><div class="groupe pad vide"><p>Ce projet n'existe plus.</p></div>`;
+  if (!p) return '<a class="retour" href="#projets">Projets</a><div class="groupe"><p class="vide">Ce projet n\'existe plus.</p></div>';
   const e = C.etatProjet(p);
   const rep = C.repartitionProjet(p, (c) => D.periodeParCle(donnees, c), aujourdhui());
   const postes = [...p.postes].sort((a, b) => (a.paiement ? 1 : 0) - (b.paiement ? 1 : 0) || (b.prevu - a.prevu));
   return `<a class="retour" href="#projets">Projets</a>
-    <header class="titre-ecran"><h1>${esc(p.nom)}</h1><p>${esc(texteModeProjet(p))}</p></header>
-    <section class="hero">
+    ${entete(p.nom, esc(texteModeProjet(p)), { reglages: false })}
+    <section class="hero projet">
       <p class="hero-libelle">Reste à dépenser</p>
-      <p class="hero-montant chiffres" data-test="projet-restant">${fm(e.restant)}</p>
+      <p class="hero-montant chiffres" data-test="projet-restant" ${anime(`projet-${p.id}`, e.restant)}>${fmGrand(e.restant)}</p>
+      ${jauge(e.paye, e.total, 'violet', `projet-j-${p.id}`)}
       <div class="hero-detail">
         <div><span>Budget total</span><strong class="chiffres">${fm(e.total)}</strong></div>
         <div><span>Déjà dépensé</span><strong class="chiffres">${e.paye ? '−' : ''}${fm(e.paye)}</strong></div>
       </div>
     </section>
-    <h2 class="titre-section">Postes <span class="compte">${e.nbPostes}</span></h2>
+    <h2 class="titre-section">Postes <span class="compte violet">${e.nbPayes}/${e.nbPostes}</span></h2>
     <div class="groupe">${postes.map((x) => `<div class="cellule${x.paiement ? ' passe' : ''}" data-test-poste="${esc(x.libelle)}">
         <button class="cellule-texte lien" data-action="modifier-poste" data-id="${esc(x.id)}"><span>${esc(x.libelle)}</span>
           <small>${x.paiement ? `payé le ${C.formatDateCourte(x.paiement.date)}${x.paiement.montant !== x.prevu ? `, prévu ${fm(x.prevu)}` : ''}` : 'à payer'}</small></button>
@@ -574,17 +762,17 @@ function vueProjet() {
         <button class="coche${x.paiement ? ' cochee' : ''}" data-action="payer-poste" data-id="${esc(x.id)}" aria-label="${x.paiement ? `Annuler le paiement de ${esc(x.libelle)}` : `Marquer ${esc(x.libelle)} comme payé`}"></button>
       </div>`).join('')}
       <form class="ajout-poste" data-ajout-poste>
-        <input name="libelle" placeholder="Nouveau poste (ex. Mathieu)" autocomplete="off" aria-label="Nom du poste">
+        <input name="libelle" placeholder="${e.nbPostes ? 'Ajouter…' : 'Ex. Mathieu'}" autocomplete="off" enterkeyhint="next" aria-label="Nom du poste">
         <input name="prevu" inputmode="decimal" placeholder="0,00" autocomplete="off" aria-label="Montant prévu">
-        <button type="submit" class="plus-petit" aria-label="Ajouter le poste">+</button>
+        <button type="submit" class="plus-petit" aria-label="Ajouter le poste">${svg('plus')}</button>
       </form>
     </div>
-    <p class="aide marge">Touchez le rond quand c'est payé : le montant prévu est compté, vous pouvez le corriger en touchant la ligne.</p>
+    <p class="aide marge">Touchez le rond quand c'est payé. Touchez la ligne pour corriger le montant ou la date.</p>
     ${rep.length ? `<h2 class="titre-section">Dans vos mois</h2>
       <div class="groupe">${rep.map((r) => `<div class="cellule"><span class="cellule-texte"><span>${esc(C.libelleMois(r.cle))}</span>
         <small>${p.mode === 'cote' ? 'mis de côté' : `${fm(r.depense)} dépensés`}${r.termine ? ', terminé' : ''}</small></span>
         <span class="valeur-droite"><span class="chiffres">${fm(r.part)}</span><small>part du mois</small></span></div>`).join('')}</div>
-      <p class="aide marge">${rep.length > 1 ? 'Parts égales ; quand un mois se termine, ce qui n\'a pas été dépensé passe aux mois suivants, et un dépassement les réduit.' : ''}</p>` : ''}
+      ${rep.length > 1 ? '<p class="aide marge">Parts égales ; quand un mois se termine, ce qui n\'a pas été dépensé passe aux mois suivants, et un dépassement les réduit.</p>' : ''}` : ''}
     <div class="boutons"><button data-action="modifier-projet" data-id="${esc(p.id)}">Modifier le projet</button></div>`;
 }
 
@@ -603,13 +791,13 @@ function ouvrirProjetForm(id) {
   const choix = moisProposesProjet(p);
   const form = feuille(existant ? 'Modifier le projet' : 'Nouveau projet', `
     <label for="pj-nom">Nom</label><input id="pj-nom" name="nom" autocomplete="off" value="${esc(p.nom)}" placeholder="ex. Cadeaux de Noël">
-    <label>L'intégrer au budget de vos mois ?</label>
+    <p class="libelle-champ">L'intégrer au budget de vos mois ?</p>
     <div class="segment">
       ${Object.entries(C.MODES_PROJET).map(([k, v]) => `<label><input type="radio" name="mode" value="${k}" ${p.mode === k ? 'checked' : ''}><span>${k === 'apart' ? 'Non, à part' : (k === 'enveloppe' ? 'En enveloppe' : 'Mis de côté')}</span></label>`).join('')}
     </div>
     <p class="aide" data-aide-mode></p>
     <div data-zone-mois>
-      <label>Dans quel(s) mois ?</label>
+      <p class="libelle-champ">Dans quel(s) mois ?</p>
       <div class="puces">${choix.map((c) => `<label class="puce"><input type="checkbox" name="mois" value="${c}" ${p.mois.includes(c) ? 'checked' : ''}><span>${esc(C.libelleMois(c))}</span></label>`).join('')}</div>
       <p class="aide">Sur plusieurs mois : parts égales, recalculées quand un mois se termine.</p>
     </div>`, {
@@ -632,7 +820,7 @@ function ouvrirProjetForm(id) {
       toast(existant ? 'Projet modifié' : 'Projet créé');
       return true;
     },
-    extra: existant ? '<div class="boutons"><button type="button" class="discret rouge-texte" data-supprimer>Supprimer le projet</button></div>' : '',
+    extra: existant ? '<button type="button" class="supprimer" data-supprimer>Supprimer le projet</button>' : '',
   });
   const AIDES = {
     apart: 'Le projet ne touche à aucun calcul de vos mois.',
@@ -646,14 +834,14 @@ function ouvrirProjetForm(id) {
   };
   form.addEventListener('change', maj);
   maj();
-  if (!existant) form.nom.focus();
+  if (!existant) form.nom.focus({ preventScroll: true });
   if (existant) {
     form.querySelector('[data-supprimer]').addEventListener('click', async () => {
+      if (!await confirmer(`Supprimer le projet « ${existant.nom} » et ses ${pluriel(existant.postes.length, 'poste')} ? Cette action est définitive.`)) return;
       fermerFeuilles();
-      if (!await confirmer(`Supprimer le projet « ${existant.nom} » et ses ${existant.postes.length} poste(s) ? Cette action est définitive.`)) return;
       modifier((d) => { d.projets = d.projets.filter((x) => x.id !== existant.id); });
       location.hash = '#projets';
-      toast('Projet supprimé');
+      toast('Projet supprimé', { annulable: true });
     });
   }
 }
@@ -674,7 +862,7 @@ function payerPoste(id) {
   const x = p && p.postes.find((y) => y.id === id);
   if (!x) return;
   modifier(() => { x.paiement = x.paiement ? null : { montant: x.prevu, date: aujourdhui() }; });
-  toast(x.paiement ? `${x.libelle} : payé` : `${x.libelle} : paiement annulé`);
+  toast(x.paiement ? `${x.libelle}, payé` : `${x.libelle}, paiement annulé`, { annulable: true });
 }
 
 function ouvrirPoste(id) {
@@ -701,19 +889,19 @@ function ouvrirPoste(id) {
         paiement = { montant, date: f.date.value };
       }
       modifier(() => { Object.assign(x, { libelle, prevu, paiement }); });
-      toast('Poste modifié');
+      toast('Poste modifié', { annulable: true });
       return true;
     },
-    extra: '<div class="boutons"><button type="button" class="discret rouge-texte" data-supprimer>Supprimer ce poste</button></div>',
+    extra: '<button type="button" class="supprimer" data-supprimer>Supprimer ce poste</button>',
   });
   const maj = () => { form.querySelector('[data-zone-paiement]').hidden = !form.paye.checked; };
   form.paye.addEventListener('change', maj);
   maj();
   form.querySelector('[data-supprimer]').addEventListener('click', async () => {
-    fermerFeuilles();
     if (!await confirmer(`Supprimer « ${x.libelle} » du projet ?`)) return;
+    fermerFeuilles();
     modifier(() => { p.postes = p.postes.filter((y) => y.id !== x.id); });
-    toast('Poste supprimé');
+    toast('Poste supprimé', { annulable: true });
   });
 }
 
@@ -728,39 +916,46 @@ function montantMoins(v) {
 
 function vueHistorique() {
   const liste = [...donnees.mois].reverse();
-  return `<header class="titre-ecran"><h1>Mois</h1><p>Vos périodes de paye et leur bilan</p></header>
-    <div class="boutons" style="margin-top:0"><button class="principal" data-action="nouveau-mois">+ Créer ${esc(C.libelleMois(D.cleProposee(donnees)))}</button></div>
-    ${liste.length ? `<div class="groupe">${liste.map((m) => {
+  const enCours = D.moisEnCours(donnees);
+  // Créer le mois suivant clôture le mois en cours : le bouton n'est mis en avant qu'en fin de période.
+  const bientot = !enCours || C.ecartJours(aujourdhui(), D.periodeDe(donnees, enCours).fin) <= 5;
+  const creer = `<div class="boutons"${bientot ? ' style="margin-top:0"' : ''}><button class="${bientot ? 'principal' : ''}" data-action="nouveau-mois">${svg('plus')}Créer ${esc(C.libelleMois(D.cleProposee(donnees)))}</button></div>`;
+  if (!liste.length) return pasDeMois('Mois', 'mois');
+  return `${entete('Mois', 'Touchez un mois pour voir son bilan.')}
+    ${bientot ? creer : ''}
+    <div class="groupe">${liste.map((m) => {
     const b = C.bilanMois(m, extras(m));
-    const [a, mm] = m.cle.split('-');
-    const abrev = C.libelleMois(m.cle).slice(0, 3).toLowerCase();
+    const [a] = m.cle.split('-');
+    const nom = C.libelleMois(m.cle);
+    const abrev = { Juillet: 'juil', Juin: 'juin', Février: 'fév', Août: 'août', Mars: 'mars' }[nom.split(' ')[0]] || nom.slice(0, 3).toLowerCase();
     return `<button class="cellule" data-action="voir-bilan" data-cle="${esc(m.cle)}">
-      <span class="pastille mois${m.clos ? ' gris' : ''}"><span>${abrev}</span><small>${a.slice(2)}</small></span>
-      <span class="cellule-texte"><span>${esc(C.libelleMois(m.cle))}</span>
-        <small>${m.clos ? 'Clôturé' : '<span class="cobalt-texte">En cours</span>'}, paye ${fm(b.paye)}</small></span>
-      <span class="valeur-droite">${montantSigne(b.resteReel)}<small>reste réel</small></span>
+      <span class="pastille mois${m.clos ? ' gris' : ''}"><span>${abrev}<small>${a}</small></span></span>
+      <span class="cellule-texte"><span>${esc(nom.split(' ')[0])}</span>
+        <small>paye ${fm(b.paye)}</small></span>
+      <span class="valeur-droite">${montantSigne(b.resteReel)}${m.clos ? '<small>reste réel</small>' : '<small class="cobalt-texte">en cours</small>'}</span>
       <span class="chevron" aria-hidden="true"></span></button>`;
-  }).join('')}</div>` : '<div class="groupe"><p class="vide">Aucun mois pour l\'instant.</p></div>'}
-    <p class="aide marge">Reste réel = paye − tout ce qui est sorti du compte pendant le mois. Touchez un mois pour voir son bilan.</p>`;
+  }).join('')}</div>
+    <p class="aide marge">Reste réel = paye − tout ce qui est sorti du compte pendant le mois.</p>
+    ${bientot ? '' : creer}`;
 }
 
 function htmlBilan(mois) {
   const b = C.bilanMois(mois, extras(mois));
   return `<div class="hero petit-hero">
-      <p class="hero-libelle">Reste réel du mois</p>
-      <p class="hero-montant chiffres">${b.resteReel > 0 ? '+' : ''}${fm(b.resteReel)}</p>
+      <p class="hero-libelle">${mois.clos ? 'Reste réel du mois' : 'Reste à ce jour'}</p>
+      <p class="hero-montant chiffres">${b.resteReel > 0 ? '+' : ''}${fmGrand(b.resteReel)}</p>
       <div class="hero-detail">
         <div><span>Paye</span><strong class="chiffres">${fm(b.paye)}</strong></div>
         <div><span>Reste prévu</span><strong class="chiffres">${b.restePrevu > 0 ? '+' : ''}${fm(b.restePrevu)}</strong></div>
       </div>
     </div>
     <div class="groupe">
-      <div class="cellule"><span class="cellule-texte"><span>Frais débités</span><small>sur ${fm(b.fraisPrevus)} prévus</small></span>${montantMoins(b.fraisDebites)}</div>
-      <div class="cellule"><span class="cellule-texte"><span>Loisirs dépensés</span><small>sur ${fm(b.loisirsPrevus)} prévus</small></span>${montantMoins(b.loisirsDepenses)}</div>
-      ${b.misDeCote ? `<div class="cellule"><span class="cellule-texte">Mis de côté pour les projets</span><span class="chiffres">${fm(b.misDeCote)}</span></div>` : ''}
+      <div class="cellule"><span class="pastille orange">${svg('frais')}</span><span class="cellule-texte"><span>Frais débités</span><small>sur ${fm(b.fraisPrevus)} prévus</small>${jauge(b.fraisDebites, b.fraisPrevus, 'orange')}</span>${montantMoins(b.fraisDebites)}</div>
+      <div class="cellule"><span class="pastille">${svg('loisirs')}</span><span class="cellule-texte"><span>Loisirs dépensés</span><small>sur ${fm(b.loisirsPrevus)} prévus</small>${jauge(b.loisirsDepenses, b.loisirsPrevus)}</span>${montantMoins(b.loisirsDepenses)}</div>
+      ${b.misDeCote ? `<div class="cellule"><span class="pastille violet">${svg('projets')}</span><span class="cellule-texte"><span>Mis de côté pour les projets</span></span><span class="chiffres">${fm(b.misDeCote)}</span></div>` : ''}
     </div>
-    ${b.nonDebitees.length ? `<h3 class="titre-section orange-texte">Pas encore débité <span class="compte orange">${b.nonDebitees.length}</span></h3>
-      <div class="groupe">${[...b.nonDebitees].sort((x, y) => (x.jour || 99) - (y.jour || 99)).map((l) => `<div class="cellule"><span class="pastille orange">${l.jour || '·'}</span>
+    ${b.nonDebitees.length ? `<h3 class="titre-section">Pas encore débité <span class="compte orange">${b.nonDebitees.length}</span></h3>
+      <div class="groupe">${[...b.nonDebitees].sort((x, y) => (x.jour || 99) - (y.jour || 99)).map((l) => `<div class="cellule"><span class="pastille orange">${l.jour || svg('frais')}</span>
         <span class="cellule-texte"><span>${esc(l.libelle)}</span></span><span class="chiffres orange-texte">${fm(l.prevu)}</span></div>`).join('')}</div>`
     : '<p class="aide marge">Tous les débits uniques ont été débités.</p>'}`;
 }
@@ -769,26 +964,27 @@ function ouvrirBilan(cle, titre) {
   const mois = D.trouverMois(donnees, cle);
   if (!mois) return;
   const form = feuille(titre || `Bilan de ${C.libelleMois(cle)}`, htmlBilan(mois), {
-    extra: `<div class="boutons"><button type="button" class="principal" data-ouvrir>Voir le détail de ce mois</button></div>
-      <div class="boutons"><button type="button" class="discret rouge-texte" data-supprimer>Supprimer ce mois</button></div>`,
+    extra: `<div class="boutons"><button type="button" data-ouvrir="frais">Voir les frais</button><button type="button" data-ouvrir="loisirs">Voir les loisirs</button></div>
+      <button type="button" class="supprimer" data-supprimer>Supprimer ce mois</button>`,
   });
-  form.querySelector('[data-ouvrir]').addEventListener('click', () => {
+  form.querySelectorAll('[data-ouvrir]').forEach((b) => b.addEventListener('click', () => {
     fermerFeuilles();
     const enCours = D.moisEnCours(donnees);
     etat.moisVu = enCours && enCours.cle === cle ? null : cle;
-    if (location.hash === '#frais') rendre(); else location.hash = '#frais';
-  });
+    const cible = `#${b.dataset.ouvrir}`;
+    if (location.hash === cible) rendre(); else location.hash = cible;
+  }));
   form.querySelector('[data-supprimer]').addEventListener('click', async () => {
-    fermerFeuilles();
     const n = C.mouvementsDuMois(mois).length;
-    if (!await confirmer(`Supprimer ${C.libelleMois(cle)} et ses ${n} dépense(s) ? Cette action est définitive.`)) return;
+    if (!await confirmer(`Supprimer ${C.libelleMois(cle)} et ${n > 1 ? `ses ${n} dépenses` : (n ? 'sa dépense' : 'ses réglages')} ? Cette action est définitive.`)) return;
+    fermerFeuilles();
     modifier((d) => {
       const estDernier = D.moisEnCours(d).cle === cle;
       d.mois = d.mois.filter((m) => m.cle !== cle);
       const dernier = D.moisEnCours(d);
       if (estDernier && dernier) dernier.clos = false;
     });
-    toast('Mois supprimé');
+    toast('Mois supprimé', { annulable: true });
   });
 }
 
@@ -799,7 +995,7 @@ function carteModele() {
   const nb = r.debits.length + r.enveloppes.length + r.echelonnes.length;
   return `<a class="carte-modele" href="#modele">
       <span class="carte-modele-tete">
-        <span class="carte-modele-icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8.5 8.5h7M8.5 12h7M8.5 15.5h4.5"/></svg></span>
+        <span class="carte-modele-icone">${svg('modele')}</span>
         <span class="carte-modele-texte"><strong>Modèle des mois</strong><small>La base copiée dans chaque nouveau mois</small>
           ${modeleASauvegarder() ? '<span class="badge orange">modifié, à sauvegarder</span>' : ''}</span>
         <span class="chevron" aria-hidden="true"></span>
@@ -807,9 +1003,9 @@ function carteModele() {
       ${nb ? `<span class="carte-modele-chiffres">
         <span><small>Débits</small><strong class="chiffres orange-texte">${fm(r.totalDebits)}</strong></span>
         <span><small>Enveloppes</small><strong class="chiffres vert-texte">${fm(r.totalEnveloppes)}</strong></span>
-        <span><small>Total par mois</small><strong class="chiffres">${fm(r.totalDebits + r.totalEnveloppes)}</strong></span>
+        <span><small>Par mois</small><strong class="chiffres">${fm(r.totalDebits + r.totalEnveloppes)}</strong></span>
       </span>
-      <span class="carte-modele-pied">${r.debits.length} débit${r.debits.length > 1 ? 's' : ''}, ${r.enveloppes.length} enveloppe${r.enveloppes.length > 1 ? 's' : ''}${r.echelonnes.length ? `, ${r.echelonnes.length} paiement${r.echelonnes.length > 1 ? 's' : ''} en plusieurs fois` : ''}</span>`
+      <span class="carte-modele-pied">${pluriel(r.debits.length, 'débit')}, ${pluriel(r.enveloppes.length, 'enveloppe')}${r.echelonnes.length ? `, ${r.echelonnes.length} en plusieurs fois` : ''}</span>`
     : '<span class="carte-modele-pied">Vide pour l\'instant : ajoutez vos dépenses qui reviennent chaque mois.</span>'}
     </a>`;
 }
@@ -838,8 +1034,8 @@ function phraseDepassement(v) {
 function carteRegles() {
   const r = C.reglesCompletes(donnees.regles);
   return `<button class="cellule" data-action="regles">
-      <span class="pastille cobalt" aria-hidden="true">R</span>
-      <span class="cellule-texte"><span>Règles du mois</span><small>Paye ${esc(phrasePaye(r.paye).replace(/ \\(.*\\)/, ''))}</small></span>
+      <span class="pastille">${svg('regles')}</span>
+      <span class="cellule-texte"><span>Règles du mois</span><small>Paye ${esc(phrasePaye(r.paye).replace(/ \(.*\)/, ''))}</small></span>
       <span class="chevron" aria-hidden="true"></span></button>`;
 }
 
@@ -854,7 +1050,7 @@ function ouvrirRegles({ premierLancement = false } = {}) {
   const enCours = D.moisEnCours(donnees);
   const exemple = (type, jour) => C.formatDateLongue(C.jourDePayeParDefaut('2027-01', { type, jour })).slice(0, -5);
   const form = feuille('Règles du mois', `
-    <p class="aide" style="margin-top:0">Trois réglages qui décident des dates de vos semaines et de vos budgets loisirs. Vous pourrez les changer plus tard dans Réglages.</p>
+    <p class="aide marge">Trois réglages qui décident des dates de vos semaines et de vos budgets loisirs. Vous pourrez les changer plus tard dans Réglages.</p>
 
     <h3 class="titre-section">1. Quand commence votre mois ?</h3>
     <p class="aide marge">Le mois commence le jour où la paye arrive. Les semaines de loisirs vont d'une paye à la suivante.</p>
@@ -923,7 +1119,7 @@ function appliquerTheme(theme) {
   document.documentElement.dataset.theme = theme;
   const sombre = theme === 'sombre' || (theme === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = sombre ? '#0c1220' : '#edf0f5';
+  if (meta) meta.content = sombre ? '#0b101d' : '#f3f4f8';
   const schema = document.querySelector('meta[name="color-scheme"]');
   if (schema) schema.content = sombre ? 'dark' : 'light';
 }
@@ -937,69 +1133,130 @@ let stockageProtege = null;
 function vueReglages() {
   const nbMvts = C.somme(donnees.mois, (m) => C.mouvementsDuMois(m).length);
   const rappel = rappelSauvegardeActif();
-  return `<header class="titre-ecran"><h1>Réglages</h1></header>
-    ${rappel ? `<div class="bandeau"><span>${modeleASauvegarder() ? 'Votre modèle a changé depuis la dernière sauvegarde.' : (donnees.derniereSauvegarde ? 'Votre dernière sauvegarde date d\'avant le dernier mois créé ou de plus de 30 jours.' : 'Aucune sauvegarde pour l\'instant.')}</span></div>` : ''}
-    <h2 class="titre-section">Paramétrage</h2>
+  const faite = donnees.derniereSauvegarde;
+  const retour = { accueil: 'Accueil', frais: 'Frais', loisirs: 'Loisirs', projets: 'Projets', historique: 'Mois' }[etat.avantReglages] || 'Accueil';
+  let pourquoi = `${pluriel(donnees.mois.length, 'mois', '')} et ${pluriel(nbMvts, 'dépense')} sur ce téléphone`;
+  if (rappel) pourquoi = modeleASauvegarder() ? 'Votre modèle a changé depuis.' : (faite ? 'Un mois a été créé depuis, ou elle a plus de 30 jours.' : 'En cas de perte du téléphone, tout serait à refaire.');
+  return `<a class="retour" href="#${etat.avantReglages}">${retour}</a>
+    ${entete('Réglages', '', { reglages: false })}
     ${carteModele()}
     <div class="groupe">${carteRegles()}</div>
     <h2 class="titre-section">Sauvegarde</h2>
     <div class="groupe">
-      <div class="cellule"><span class="cellule-texte"><span>Dernière sauvegarde</span><small>${donnees.mois.length} mois, ${nbMvts} dépenses sur ce téléphone</small></span>
-        <strong class="${donnees.derniereSauvegarde ? '' : 'orange-texte'}">${donnees.derniereSauvegarde ? dateHeure(donnees.derniereSauvegarde) : 'jamais'}</strong></div>
-      <button class="cellule lien-action" data-action="exporter">Exporter une sauvegarde</button>
-      <button class="cellule lien-action" data-action="importer">Restaurer une sauvegarde</button>
+      <div class="cellule"><span class="pastille ${rappel ? 'orange' : 'vert'}">${svg(rappel ? 'nuage' : 'coche')}</span>
+        <span class="cellule-texte"><span>${faite ? `Dernière le ${dateHeure(faite)}` : 'Aucune sauvegarde'}</span><small>${pourquoi}</small></span></div>
+      <button class="cellule lien-action" data-action="exporter">${svg('nuage')}Exporter une sauvegarde</button>
+      <button class="cellule lien-action" data-action="importer">${svg('restaurer')}Restaurer une sauvegarde</button>
     </div>
-    <p class="aide marge">Vos données restent uniquement sur ce téléphone. Rangez la sauvegarde dans Fichiers ou iCloud Drive.</p>
+    <p class="aide marge">Vos données restent uniquement sur ce téléphone. Rangez la sauvegarde dans Fichiers, sur iCloud Drive.</p>
     <h2 class="titre-section">Affichage</h2>
-    <div class="groupe pad">
-      <div class="segment" role="radiogroup" aria-label="Thème">
-        ${Object.entries(THEMES).map(([k, v]) => `<label><input type="radio" name="theme" value="${k}" ${themeActuel() === k ? 'checked' : ''} data-action-theme><span>${v}</span></label>`).join('')}
-      </div>
-      <p class="aide">${themeActuel() === 'auto' ? 'Suit le réglage clair ou sombre de votre iPhone.' : (themeActuel() === 'sombre' ? 'Fond sombre, toujours.' : 'Fond clair, toujours.')}</p>
+    <div class="segment" role="radiogroup" aria-label="Thème">
+      ${Object.entries(THEMES).map(([k, v]) => `<label><input type="radio" name="theme" value="${k}" ${themeActuel() === k ? 'checked' : ''} data-action-theme><span>${v}</span></label>`).join('')}
     </div>
+    ${themeActuel() === 'auto' ? '<p class="aide marge">Suit le réglage clair ou sombre de votre iPhone.</p>' : ''}
     <h2 class="titre-section">Appli</h2>
     <div class="groupe">
-      <div class="cellule"><span class="cellule-texte">Version</span><strong>Budget ${esc(VERSION)}</strong></div>
-      <div class="cellule"><span class="cellule-texte">Stockage protégé</span><strong>${stockageProtege === null ? '—' : stockageProtege ? 'oui' : 'non'}</strong></div>
+      <div class="cellule"><span class="cellule-texte"><span>Version</span></span><strong>Budget ${esc(VERSION)}</strong></div>
+      <div class="cellule"><span class="cellule-texte"><span>Stockage protégé</span><small>l'iPhone garde les données de l'appli</small></span><strong>${stockageProtege === null ? '—' : stockageProtege ? 'oui' : 'non'}</strong></div>
       <button class="cellule lien-action" data-action="verifier-maj">Rechercher une mise à jour</button>
     </div>`;
 }
 
 // ---------- Saisie rapide et mouvements ----------
 
-function optionsDestination(mois, choix = '') {
-  const groupes = C.regrouperParCategorie(mois);
-  return `<option value="">Loisirs</option>${groupes.map((g) => `<optgroup label="${esc(g.categorie ? g.categorie.nom : 'Sans catégorie')}">
-    ${g.lignes.map((l) => `<option value="${esc(l.id)}" ${l.id === choix ? 'selected' : ''}>${esc(l.libelle)}</option>`).join('')}</optgroup>`).join('')}`;
+const AUTRE = '__autre';
+/** Choix de la destination : Loisirs et les enveloppes en un toucher, les autres lignes dans une liste. */
+function htmlDestination(mois, choix = '') {
+  const lignes = [...mois.lignes].sort((a, b) => (a.ordre ?? 0) - (b.ordre ?? 0));
+  const env = lignes.filter((l) => !C.estTypeDebit(l));
+  const debits = lignes.filter((l) => C.estTypeDebit(l));
+  const dansListe = debits.some((l) => l.id === choix);
+  const puce = (v, icone, texte, couleur) => `<label class="puce ${couleur}"><input type="radio" name="destination" value="${esc(v)}" ${(dansListe ? AUTRE : choix) === v ? 'checked' : ''}><span>${icone ? svg(icone) : ''}${esc(texte)}</span></label>`;
+  return `<p class="libelle-champ">Pour quoi ?</p>
+    <div class="puces" role="radiogroup" aria-label="Pour quoi ?">${puce('', 'loisirs', 'Loisirs', 'cobalt')}
+      ${env.map((l) => puce(l.id, choisirIcone([l.libelle], 'enveloppe'), l.libelle, 'vert')).join('')}
+      ${debits.length ? puce(AUTRE, '', 'Un débit…', '') : ''}</div>
+    ${debits.length ? `<select name="autreLigne" aria-label="Choisir le débit" style="margin-top:8px" ${dansListe ? '' : 'hidden'}>
+      ${debits.map((l) => `<option value="${esc(l.id)}" ${l.id === choix ? 'selected' : ''}>${esc(l.libelle)}</option>`).join('')}</select>` : ''}`;
+}
+function htmlQuand(date) {
+  const auj = aujourdhui();
+  const hier = C.ajouterJours(auj, -1);
+  const actif = date === auj ? 'auj' : (date === hier ? 'hier' : 'autre');
+  const puce = (v, texte) => `<label class="puce"><input type="radio" name="quand" value="${v}" ${v === actif ? 'checked' : ''}><span>${texte}</span></label>`;
+  return `<p class="libelle-champ">Quand ?</p>
+    <div class="puces" role="radiogroup" aria-label="Quand ?">${puce('auj', 'Aujourd\'hui')}${puce('hier', 'Hier')}${puce('autre', 'Autre date')}</div>
+    <input name="date" type="date" aria-label="Date" value="${esc(date)}" style="margin-top:8px" ${actif === 'autre' ? '' : 'hidden'}>`;
+}
+const destinationChoisie = (f) => {
+  const v = f.querySelector('[name="destination"]:checked').value;
+  return v === AUTRE ? f.autreLigne.value : v;
+};
+
+/** Relie les choix du formulaire et montre, pendant la saisie, ce qu'il restera après cette dépense. */
+function brancherSaisie(form, mois, remplace = null) {
+  const majEffet = () => {
+    const montant = C.parseMontant(form.montant.value);
+    const zone = form.querySelector('[data-effet]');
+    const ligneId = destinationChoisie(form) || null;
+    if (!montant || !form.date.value) { zone.innerHTML = ''; return; }
+    const apres = C.simulerDepense(mois, { montant, date: form.date.value, ligneId, remplace });
+    const dire = (v, ou) => (v < 0 ? `<span class="negatif">Dépassement de <strong class="chiffres negatif">${fm(-v)}</strong> ${ou}</span>` : `Restera <strong class="chiffres">${fm(v)}</strong> ${ou}`);
+    if (ligneId) {
+      const l = trouverLigne(apres, ligneId);
+      const reste = C.restantLigne(l);
+      zone.innerHTML = C.estTypeDebit(l)
+        ? (reste === 0 ? 'Le montant prévu, pile.' : `Prévu <strong class="chiffres">${fm(l.prevu)}</strong>`)
+        : dire(reste, `dans ${esc(l.libelle)}`);
+      return;
+    }
+    const auj = aujourdhui();
+    const e = C.etatLoisirs(apres, D.payeDateSuivant(donnees, mois.cle), auj, D.periodeDe(donnees, mois));
+    const i = C.indexSemaine(e.semaines, form.date.value);
+    const reste = e.semaines[i].restant;
+    zone.innerHTML = dire(reste, i === e.indexCourant && !mois.clos ? 'cette semaine' : `en semaine ${i + 1}`);
+  };
+  form.addEventListener('change', (e) => {
+    if (e.target.name === 'destination' && form.autreLigne) form.autreLigne.hidden = e.target.value !== AUTRE;
+    if (e.target.name === 'quand') {
+      const v = e.target.value;
+      form.date.hidden = v !== 'autre';
+      if (v !== 'autre') form.date.value = v === 'auj' ? aujourdhui() : C.ajouterJours(aujourdhui(), -1);
+    }
+    majEffet();
+  });
+  form.addEventListener('input', majEffet);
+  majEffet();
 }
 
 function ouvrirSaisie({ ligneId = '', date = null, montant = null } = {}) {
   const mois = moisAffiche();
   if (!mois) return;
   const form = feuille('Nouvelle dépense', `
-    <label for="s-montant">Montant (€)</label>
-    <input id="s-montant" name="montant" class="grand" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${montant !== null ? esc(C.montantPourSaisie(montant)) : ''}">
-    <label for="s-dest">Destination</label>
-    <select id="s-dest" name="destination">${optionsDestination(mois, ligneId)}</select>
-    <div class="deux"><div><label for="s-date">Date</label><input id="s-date" name="date" type="date" value="${esc(date || aujourdhui())}"></div>
-    <div><label for="s-note">Note</label><input id="s-note" name="note" autocomplete="off" placeholder="facultatif"></div></div>`, {
+    <div class="champ-montant"><input name="montant" inputmode="decimal" autocomplete="off" placeholder="0,00" aria-label="Montant en euros" value="${montant !== null ? esc(C.montantPourSaisie(montant)) : ''}"></div>
+    <p class="effet" data-effet aria-live="polite"></p>
+    ${htmlDestination(mois, ligneId)}
+    ${htmlQuand(date || aujourdhui())}
+    <label for="s-note">Note</label><input id="s-note" name="note" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" placeholder="facultatif, ex. Restaurant">`, {
     texteValider: 'Ajouter',
     sousTitre: C.libelleMois(mois.cle),
     onValider: (f) => {
       const montantC = C.parseMontant(f.montant.value);
-      if (montantC === null || montantC === 0) return erreurFeuille(f, 'Indiquez un montant (ex. 12,50).');
+      if (montantC === null || montantC === 0) { f.montant.focus(); return erreurFeuille(f, 'Indiquez un montant (ex. 12,50).'); }
       if (!f.date.value) return erreurFeuille(f, 'Indiquez une date.');
-      const dest = f.destination.value;
+      const dest = destinationChoisie(f);
+      const nom = dest ? trouverLigne(mois, dest).libelle : 'Loisirs';
       modifier(() => {
         const mvt = nouveauMouvement(montantC, f.date.value, f.note.value.trim());
         if (dest) trouverLigne(mois, dest).mouvements.push(mvt);
         else mois.loisirs.push(mvt);
       });
-      toast(`${fm(montantC)} ajouté${dest ? '' : ' aux loisirs'}`);
+      toast(`${fm(montantC)} ajouté${montantC >= 200 ? 's' : ''}, ${nom}`, { annulable: true });
       return true;
     },
   });
-  form.montant.focus();
+  brancherSaisie(form, mois);
+  form.montant.focus({ preventScroll: true });
 }
 
 function chercherMouvement(mois, id, ligneId) {
@@ -1016,26 +1273,32 @@ function ouvrirMouvement(id, ligneId) {
   const r = chercherMouvement(mois, id, ligneId);
   if (!r || !r.m) return;
   const form = feuille('Modifier la dépense', `
-    <label for="m-montant">Montant (€)</label>
-    <input id="m-montant" name="montant" class="grand" inputmode="decimal" autocomplete="off" value="${esc(C.montantPourSaisie(r.m.montant))}">
-    <div class="deux"><div><label for="m-date">Date</label><input id="m-date" name="date" type="date" value="${esc(r.m.date)}"></div>
-    <div><label for="m-note">Note</label><input id="m-note" name="note" autocomplete="off" value="${esc(r.m.note)}"></div></div>`, {
+    <div class="champ-montant"><input name="montant" inputmode="decimal" autocomplete="off" aria-label="Montant en euros" value="${esc(C.montantPourSaisie(r.m.montant))}"></div>
+    <p class="effet" data-effet aria-live="polite"></p>
+    ${htmlDestination(mois, ligneId || '')}
+    ${htmlQuand(r.m.date)}
+    <label for="m-note">Note</label><input id="m-note" name="note" autocomplete="off" enterkeyhint="done" value="${esc(r.m.note)}" placeholder="facultatif">`, {
     sousTitre: r.dest,
     onValider: (f) => {
       const montantC = C.parseMontant(f.montant.value);
       if (montantC === null) return erreurFeuille(f, 'Montant invalide (ex. 12,50).');
       if (!f.date.value) return erreurFeuille(f, 'Indiquez une date.');
-      modifier(() => { Object.assign(r.m, { montant: montantC, date: f.date.value, note: f.note.value.trim() }); });
-      toast('Dépense modifiée');
+      const dest = destinationChoisie(f);
+      modifier(() => {
+        Object.assign(r.m, { montant: montantC, date: f.date.value, note: f.note.value.trim() });
+        if (dest !== (ligneId || '')) D.deplacerMouvement(mois, id, ligneId, dest);
+      });
+      toast('Dépense modifiée', { annulable: true });
       return true;
     },
-    extra: '<div class="boutons"><button type="button" class="danger" data-supprimer>Supprimer cette dépense</button></div>',
+    extra: '<button type="button" class="supprimer" data-supprimer>Supprimer cette dépense</button>',
   });
+  brancherSaisie(form, mois, id);
   form.querySelector('[data-supprimer]').addEventListener('click', async () => {
-    fermerFeuilles();
-    if (!await confirmer(`Supprimer cette dépense de ${fm(r.m.montant)} ?`)) return;
+    if (!await confirmer(`${r.m.note || r.dest}, ${fm(r.m.montant)}, le ${C.formatDateCourte(r.m.date)}.`)) return;
+    fermer(form.parentElement);
     modifier(() => { r.liste.splice(r.liste.indexOf(r.m), 1); });
-    toast('Dépense supprimée');
+    toast('Dépense supprimée', { annulable: true });
   });
 }
 
@@ -1047,7 +1310,14 @@ function marquerDebite(ligneId) {
   const prevue = C.dateDebitPrevue(mois.cle, l.jour, C.moisDecale(mois) ? D.periodeDe(donnees, mois) : null);
   const date = prevue && prevue <= auj ? prevue : auj;
   modifier(() => { l.mouvements.push(nouveauMouvement(l.prevu, date, '')); });
-  toast(`${l.libelle} débité`);
+  toast(`${l.libelle} débité`, { annulable: true });
+}
+/** Le rond se coche sous le doigt, puis la ligne change de place. */
+function cocher(bouton, suite) {
+  if (!bouton || !bouton.classList.contains('coche') || bouton.classList.contains('cochee') || animationsReduites()) { suite(); return; }
+  bouton.classList.add('cochee', 'vient');
+  bouton.style.pointerEvents = 'none';
+  setTimeout(suite, 260);
 }
 
 // ---------- Formulaire de ligne (modèle ou mois) ----------
@@ -1068,7 +1338,7 @@ function formulaireLigne(l, { contexte, categories }) {
   return `
     <label for="l-libelle">Libellé</label>
     <input id="l-libelle" name="libelle" autocomplete="off" value="${esc(l.libelle || '')}" placeholder="ex. Loyer">
-    ${typesPossibles.length > 1 ? `<label>Type</label><div class="segment x2">${typesPossibles.map((t) => `<label><input type="radio" name="type" value="${t}" ${t === type ? 'checked' : ''}><span>${C.TYPES[t]}</span></label>`).join('')}</div>`
+    ${typesPossibles.length > 1 ? `<p class="libelle-champ">Type</p><div class="segment x2">${typesPossibles.map((t) => `<label><input type="radio" name="type" value="${t}" ${t === type ? 'checked' : ''}><span>${C.TYPES[t]}</span></label>`).join('')}</div>`
     : `<input type="hidden" name="type" value="${type}"><p class="aide"><strong>${C.TYPES[type]}</strong>${l.echeance ? ` · échéance ${l.echeance.numero}/${l.echeance.total}` : ''}</p>`}
     <p class="aide" data-aide-type>${AIDE_TYPE[type]}</p>
     <div class="deux">
@@ -1087,7 +1357,7 @@ function formulaireLigne(l, { contexte, categories }) {
       <div><label for="l-nb">Nombre d'échéances</label><input id="l-nb" name="nbEcheances" inputmode="numeric" pattern="[0-9]*" value="${l.nbEcheances || ''}" placeholder="ex. 3"></div>
       <div><label for="l-depart">Premier mois</label><input id="l-depart" name="moisDepart" type="month" value="${esc(l.moisDepart || '')}"></div></div>` : ''}
     <div data-zone-sous-postes ${type === 'debit' ? '' : 'hidden'}>
-      <label>Sous-postes (facultatif)</label>
+      <p class="libelle-champ">Sous-postes (facultatif)</p>
       <p class="aide">Pour <strong>un seul</strong> débit qui paie plusieurs choses (ex. virement compte joint = courses + électricité + assurance). Le montant prévu devient leur somme. Des jours différents = des lignes séparées.</p>
       <div data-sous-postes>${sousPostes.map((s) => htmlSousPoste(s)).join('')}</div>
       <button type="button" class="petit-bouton" data-ajout-sous-poste style="margin-top:6px">+ Ajouter un sous-poste</button>
@@ -1097,7 +1367,7 @@ function formulaireLigne(l, { contexte, categories }) {
 function htmlSousPoste(s = { libelle: '', montant: '' }) {
   return `<div class="sous-poste"><input name="sp-libelle" placeholder="Libellé" autocomplete="off" value="${esc(s.libelle)}">
     <input name="sp-montant" inputmode="decimal" placeholder="0,00" autocomplete="off" value="${s.montant !== '' ? esc(C.montantPourSaisie(s.montant)) : ''}">
-    <button type="button" class="carre danger" data-retirer-sous-poste aria-label="Retirer ce sous-poste">×</button></div>`;
+    <button type="button" class="carre danger" data-retirer-sous-poste aria-label="Retirer ce sous-poste">${svg('croix')}</button></div>`;
 }
 
 function brancherFormulaireLigne(form) {
@@ -1210,18 +1480,18 @@ function ouvrirLigneModele(id, typeNouveau = 'debit') {
         toast(existante ? 'Ligne modifiée' : (ajouteeAuMois ? `Ligne ajoutée au modèle et à ${C.libelleMois(enCours.cle)}` : 'Ligne ajoutée au modèle'));
         return true;
       },
-      extra: existante ? '<div class="boutons"><button type="button" class="danger" data-supprimer>Supprimer du modèle</button></div>' : '',
+      extra: existante ? '<button type="button" class="supprimer" data-supprimer>Supprimer du modèle</button>' : '',
     });
   brancherFormulaireLigne(form);
   if (existante) {
     form.querySelector('[data-supprimer]').addEventListener('click', async () => {
-      fermerFeuilles();
       if (!await confirmer(`Supprimer « ${existante.libelle} » du modèle ? Les mois déjà créés ne changent pas.`)) return;
+      fermerFeuilles();
       modifier((d) => { d.modele.lignes = d.modele.lignes.filter((x) => x.id !== existante.id); });
-      toast('Ligne supprimée du modèle');
+      toast('Ligne supprimée du modèle', { annulable: true });
     });
   } else {
-    form.libelle.focus();
+    form.libelle.focus({ preventScroll: true });
   }
 }
 
@@ -1265,19 +1535,19 @@ function ouvrirLigneMois(id) {
         toast(existante ? (appliquer ? 'Ligne modifiée (mois et modèle)' : 'Ligne modifiée') : 'Ligne ajoutée à ce mois');
         return true;
       },
-      extra: existante ? '<div class="boutons"><button type="button" class="danger" data-supprimer>Retirer de ce mois</button></div>' : '',
+      extra: existante ? '<button type="button" class="supprimer" data-supprimer>Retirer de ce mois</button>' : '',
     });
   brancherFormulaireLigne(form);
   if (existante) {
     form.querySelector('[data-supprimer]').addEventListener('click', async () => {
-      fermerFeuilles();
       const n = existante.mouvements.length;
-      if (!await confirmer(`Retirer « ${existante.libelle} » de ${C.libelleMois(mois.cle)} ?${n ? ` Ses ${n} mouvement(s) seront supprimés.` : ''} Le modèle ne change pas.`, 'Retirer')) return;
+      if (!await confirmer(`Retirer « ${existante.libelle} » de ${C.libelleMois(mois.cle)} ?${n ? ` ${n > 1 ? `Ses ${n} dépenses seront supprimées.` : 'Sa dépense sera supprimée.'}` : ''} Le modèle ne change pas.`, 'Retirer')) return;
+      fermerFeuilles();
       modifier(() => { mois.lignes = mois.lignes.filter((x) => x.id !== existante.id); });
-      toast('Ligne retirée de ce mois');
+      toast('Ligne retirée de ce mois', { annulable: true });
     });
   } else {
-    form.libelle.focus();
+    form.libelle.focus({ preventScroll: true });
   }
 }
 
@@ -1288,17 +1558,6 @@ function ajouterCategorie(categories, nom) {
   const id = D.genId();
   categories.push({ id, nom });
   return id;
-}
-
-function deplacer(liste, element, sens) {
-  const i = liste.indexOf(element);
-  const j = i + sens;
-  if (i < 0 || j < 0 || j >= liste.length) return;
-  const autre = liste[j];
-  const o = element.ordre;
-  element.ordre = autre.ordre;
-  autre.ordre = o;
-  if (element.ordre === autre.ordre) element.ordre += sens;
 }
 
 // ---------- Catégories ----------
@@ -1317,13 +1576,13 @@ function ouvrirCategorie(id) {
       });
       return true;
     },
-    extra: c ? '<div class="boutons"><button type="button" class="danger" data-supprimer>Supprimer la catégorie</button></div>' : '',
+    extra: c ? '<button type="button" class="supprimer" data-supprimer>Supprimer la catégorie</button>' : '',
   });
-  form.nom.focus();
+  form.nom.focus({ preventScroll: true });
   if (c) {
     form.querySelector('[data-supprimer]').addEventListener('click', async () => {
-      fermerFeuilles();
       if (!await confirmer(`Supprimer la catégorie « ${c.nom} » ? Ses lignes du modèle passeront « Sans catégorie ».`)) return;
+      fermerFeuilles();
       modifier((d) => {
         d.modele.categories = d.modele.categories.filter((x) => x.id !== c.id);
         d.modele.lignes.forEach((l) => { if (l.categorieId === c.id) l.categorieId = null; });
@@ -1334,18 +1593,23 @@ function ouvrirCategorie(id) {
 
 // ---------- Mois : création et paramètres ----------
 
-function htmlApercuMois(cle, payeTexte, loisirsTexte, payeDate = null) {
-  if (!/^\d{4}-\d{2}$/.test(cle)) return '';
+function apercuMois(cle, payeTexte, loisirsTexte, payeDate) {
   const paye = C.parseMontant(payeTexte) || 0;
   const loisirs = C.parseMontant(loisirsTexte) || 0;
-  const a = C.apercuNouveauMois(donnees.modele, cle, paye, loisirs, D.projetsDuMois(donnees, cle, aujourdhui()), donnees.regles, payeDate || null);
-  const part = (v) => (paye > 0 ? Math.max(0, Math.min(100, (v / paye) * 100)) : 0);
-  const pf = part(a.fraisPrevus + a.misDeCote);
-  const pl = Math.min(part(loisirs), 100 - pf);
-  const pr = a.restePrevu > 0 ? Math.max(0, 100 - pf - pl) : 0;
+  return { paye, loisirs, a: C.apercuNouveauMois(donnees.modele, cle, paye, loisirs, D.projetsDuMois(donnees, cle, aujourdhui()), donnees.regles, payeDate || null) };
+}
+function resumeApercuMois(cle, payeTexte, loisirsTexte, payeDate) {
+  if (!/^\d{4}-\d{2}$/.test(cle)) return '';
+  const { a } = apercuMois(cle, payeTexte, loisirsTexte, payeDate);
+  return `<span>Reste prévu <strong class="chiffres ${a.restePrevu >= 0 ? 'positif' : 'negatif'}">${a.restePrevu > 0 ? '+' : ''}${fm(a.restePrevu)}</strong></span><span>Loisirs <strong class="chiffres">${fm(a.loisirsParSemaine)}</strong> / sem.</span>`;
+}
+
+function htmlApercuMois(cle, payeTexte, loisirsTexte, payeDate = null) {
+  if (!/^\d{4}-\d{2}$/.test(cle)) return '';
+  const { a, paye, loisirs } = apercuMois(cle, payeTexte, loisirsTexte, payeDate);
   return `<div class="apercu">
-      <div class="apercu-barre" aria-hidden="true"><span class="b-frais" style="width:${pf}%"></span><span class="b-loisirs" style="width:${pl}%"></span><span class="b-reste" style="width:${pr}%"></span></div>
-      <div class="apercu-ligne"><span><i class="point b-frais"></i>Frais prévus <small>${a.nbLignes} ligne${a.nbLignes > 1 ? 's' : ''}</small></span><span class="chiffres">${fm(a.fraisPrevus)}</span></div>
+      ${barrePaye(paye, a.fraisPrevus, loisirs, a.misDeCote, a.restePrevu)}
+      <div class="apercu-ligne"><span><i class="point b-frais"></i>Frais prévus <small>${pluriel(a.nbLignes, 'ligne')}</small></span><span class="chiffres">${fm(a.fraisPrevus)}</span></div>
       ${a.echeances.length ? `<div class="apercu-detail">dont paiement${a.echeances.length > 1 ? 's' : ''} en plusieurs fois :
         ${a.echeances.map((x) => `<div class="rangee"><span>${esc(x.libelle)}, échéance ${x.numero}/${x.total}</span><span class="chiffres">${fm(x.prevu)}</span></div>`).join('')}</div>`
     : '<div class="apercu-detail">Aucun paiement en plusieurs fois ce mois-ci.</div>'}
@@ -1353,7 +1617,7 @@ function htmlApercuMois(cle, payeTexte, loisirsTexte, payeDate = null) {
         ${a.projets.map((x) => `<div class="rangee"><span>${esc(x.nom)}, ${x.mode === 'cote' ? 'mis de côté' : 'enveloppe'}</span><span class="chiffres">${fm(x.part)}</span></div>`).join('')}</div>` : ''}
       <div class="apercu-ligne"><span><i class="point b-loisirs"></i>Loisirs</span><span class="chiffres">${fm(loisirs)}</span></div>
       <div class="apercu-detail">soit <strong class="chiffres">${fm(a.loisirsParSemaine)}</strong> par semaine sur ${a.nbSemaines} semaines</div>
-      <div class="apercu-total${a.restePrevu < 0 ? ' negatif' : ''}"><span><i class="point b-reste"></i>Reste prévu</span><strong class="chiffres" data-test="apercu-reste">${fm(a.restePrevu)}</strong></div>
+      <div class="apercu-total"><span><i class="point b-reste"></i>Reste prévu</span><strong class="chiffres ${a.restePrevu >= 0 ? 'positif' : 'negatif'}" data-test="apercu-reste">${a.restePrevu > 0 ? '+' : ''}${fm(a.restePrevu)}</strong></div>
       ${a.restePrevu < 0 ? '<p class="aide negatif">Les frais et les loisirs dépassent la paye.</p>' : ''}
       <p class="aide">Période du ${C.formatDateCourte(a.periode.debut)} au ${C.formatDateCourte(C.ajouterJours(a.periode.fin, -1))}.</p>
     </div>`;
@@ -1373,10 +1637,11 @@ function ouvrirNouveauMois() {
       <div><label for="n-date">Paye reçue le</label><input id="n-date" name="payeDate" type="date" value="${esc(payeDateDefaut(cleDefaut))}"></div>
     </div>
     <p class="aide">Le mois commence le jour où la paye arrive : ${esc(phrasePaye(reglePaye))}. Corrigez la date si elle est arrivée un autre jour.</p>
-    <div class="deux">
-      <div><label for="n-paye">Paye (€)</label><input id="n-paye" name="paye" inputmode="decimal" autocomplete="off" value="${esc(payeDefaut)}" placeholder="0,00"></div>
-      <div><label for="n-loisirs">Budget loisirs (€)</label><input id="n-loisirs" name="loisirs" inputmode="decimal" autocomplete="off" value="${esc(loisirsDefaut)}" placeholder="0,00"></div>
-    </div>
+    <label for="n-paye">Paye (€)</label><input id="n-paye" name="paye" inputmode="decimal" autocomplete="off" value="${esc(payeDefaut)}" placeholder="0,00">
+    <label for="n-loisirs">Budget loisirs (€)</label>
+    <div class="pas"><button type="button" data-pas="-1000" aria-label="Enlever 10 €">−</button>
+      <input id="n-loisirs" name="loisirs" inputmode="decimal" autocomplete="off" value="${esc(loisirsDefaut)}" placeholder="0,00">
+      <button type="button" data-pas="1000" aria-label="Ajouter 10 €">+</button></div>
     <h3 class="titre-section">Votre mois en un coup d'œil</h3>
     <div data-apercu>${htmlApercuMois(cleDefaut, payeDefaut, loisirsDefaut, payeDateDefaut(cleDefaut))}</div>
     ${enCours ? `<p class="aide">${esc(C.libelleMois(enCours.cle))} sera clôturé et son bilan affiché.</p>` : ''}`, {
@@ -1393,17 +1658,23 @@ function ouvrirNouveauMois() {
       const payeDate = f.payeDate.value && f.payeDate.value !== payeDateDefaut(cle) ? f.payeDate.value : null;
       const r = D.creerMois(donnees, { cle, paye, loisirsBudget: loisirs, payeDate });
       donnees = r.donnees;
+      avantModification = null;
       etat.moisVu = null;
       sauver();
       if (location.hash !== '#accueil' && location.hash !== '') location.hash = '#accueil';
       rendre();
-      if (r.moisClos) setTimeout(() => ouvrirBilan(r.moisClos, `Bilan de ${C.libelleMois(r.moisClos)} (clôturé)`), 50);
+      if (r.moisClos) setTimeout(() => ouvrirBilan(r.moisClos), 260);
       else toast(`${C.libelleMois(cle)} créé`);
       return true;
     },
   });
+  const resume = document.createElement('p');
+  resume.className = 'resume-pied';
+  form.querySelector('.feuille-pied').prepend(resume);
   const majApercu = () => {
     form.querySelector('[data-apercu]').innerHTML = htmlApercuMois(form.cle.value, form.paye.value, form.loisirs.value, form.payeDate.value);
+    // Le résultat est répété au-dessus des boutons, pour rester visible pendant la saisie.
+    resume.innerHTML = resumeApercuMois(form.cle.value, form.paye.value, form.loisirs.value, form.payeDate.value);
   };
   form.cle.addEventListener('change', () => {
     if (/^\d{4}-\d{2}$/.test(form.cle.value)) form.payeDate.value = payeDateDefaut(form.cle.value);
@@ -1412,6 +1683,13 @@ function ouvrirNouveauMois() {
   form.payeDate.addEventListener('change', majApercu);
   form.paye.addEventListener('input', majApercu);
   form.loisirs.addEventListener('input', majApercu);
+  // « − » et « + » : ajuster les loisirs de 10 € en regardant le reste prévu bouger.
+  form.querySelectorAll('[data-pas]').forEach((b) => b.addEventListener('click', () => {
+    form.loisirs.value = C.montantPourSaisie(Math.max(0, (C.parseMontant(form.loisirs.value) || 0) + Number(b.dataset.pas)));
+    form.dataset.modifie = '1';
+    majApercu();
+  }));
+  majApercu();
 }
 
 function ouvrirParametresMois() {
@@ -1444,7 +1722,7 @@ function ouvrirParametresMois() {
         mois.payeDate = date && date !== payeRegle ? date : null;
         mois.nbSemaines = nb && nb !== l.nbAuto ? nb : null;
       });
-      toast('Paramètres du mois enregistrés');
+      toast('Paramètres du mois enregistrés', { annulable: true });
       return true;
     },
   });
@@ -1495,6 +1773,7 @@ function importerFichier(fichier) {
       texteValider: 'Remplacer mes données',
       onValider: () => {
         donnees = r.donnees;
+        avantModification = null;
         // Le fichier restauré est lui-même une sauvegarde : sa date compte comme dernière sauvegarde.
         if (a.exporteLe && (!donnees.derniereSauvegarde || a.exporteLe > donnees.derniereSauvegarde)) {
           donnees.derniereSauvegarde = a.exporteLe;
@@ -1506,7 +1785,7 @@ function importerFichier(fichier) {
         return true;
       },
     });
-    form.querySelector('button.principal').classList.replace('principal', 'danger');
+    form.querySelector('button.principal').className = 'danger plein';
   };
   lecteur.onerror = () => toast('Lecture du fichier impossible.');
   lecteur.readAsText(fichier);
@@ -1517,7 +1796,21 @@ function importerFichier(fichier) {
 const actions = {
   saisie: (ds) => ouvrirSaisie({ date: ds.date || null }),
   'modifier-mouvement': (ds) => ouvrirMouvement(ds.id, ds.ligne),
-  debite: (ds) => marquerDebite(ds.ligne),
+  debite: (ds, el) => cocher(el, () => marquerDebite(ds.ligne)),
+  annuler: () => annulerModification(),
+  'toutes-depenses': () => ouvrirToutesDepenses(),
+  'detail-reste': () => ouvrirDetailReste(),
+  'voir-mois': (ds) => {
+    const enCours = D.moisEnCours(donnees);
+    etat.moisVu = enCours && enCours.cle === ds.cle ? null : ds.cle;
+    rendre();
+  },
+  aller: (ds) => {
+    const cible = document.getElementById(ds.cible);
+    if (!cible) return;
+    if (cible.matches('details')) cible.open = true;
+    cible.scrollIntoView({ behavior: animationsReduites() ? 'auto' : 'smooth', block: 'start' });
+  },
   'ajouter-mouvement': (ds) => {
     const l = trouverLigne(moisAffiche(), ds.ligne);
     ouvrirSaisie({ ligneId: ds.ligne, montant: l && C.estTypeDebit(l) ? l.prevu : null });
@@ -1528,18 +1821,12 @@ const actions = {
   'parametres-mois': () => ouvrirParametresMois(),
   'modifier-ligne-modele': (ds) => ouvrirLigneModele(ds.ligne),
   'ajouter-ligne-modele': (ds) => ouvrirLigneModele(null, ds.type || 'debit'),
-  'deplacer-ligne': (ds) => modifier((d) => {
-    const ligne = d.modele.lignes.find((l) => l.id === ds.ligne);
-    const groupe = d.modele.lignes.filter((l) => (l.type === 'echelonne') === (ligne.type === 'echelonne'))
-      .sort((a, b) => (a.ordre ?? 0) - (b.ordre ?? 0));
-    deplacer(groupe, ligne, Number(ds.sens));
-  }),
   'ajouter-categorie': () => ouvrirCategorie(null),
   'nouveau-projet': () => ouvrirProjetForm(null),
   regles: (ds) => ouvrirRegles({ premierLancement: ds.premier === '1' }),
   'modifier-projet': (ds) => ouvrirProjetForm(ds.id),
   'ouvrir-projet': (ds) => { fermerFeuilles(); location.hash = `#projet-${ds.id}`; },
-  'payer-poste': (ds) => payerPoste(ds.id),
+  'payer-poste': (ds, el) => cocher(el, () => payerPoste(ds.id)),
   'modifier-poste': (ds) => ouvrirPoste(ds.id),
   reordonner: () => { etat.reordonner = !etat.reordonner; rendre(); },
   'renommer-categorie': (ds) => ouvrirCategorie(ds.id),
@@ -1551,7 +1838,6 @@ const actions = {
   }),
   'nouveau-mois': () => ouvrirNouveauMois(),
   'voir-bilan': (ds) => ouvrirBilan(ds.cle),
-  'mois-courant': () => { etat.moisVu = null; rendre(); },
   exporter: () => exporter(),
   importer: () => { const i = $('#fichier-import'); i.value = ''; i.click(); },
   recharger: () => {
@@ -1586,28 +1872,69 @@ $('#fichier-import').addEventListener('change', (e) => {
   const fichier = e.target.files && e.target.files[0];
   if (fichier) importerFichier(fichier);
 });
+// Semaines dépliées dans Loisirs : gardées ouvertes quand l'écran se met à jour.
+document.addEventListener('toggle', (e) => {
+  if (e.target.matches?.('details[data-semaine]')) etat.semaines.set(e.target.dataset.semaine, e.target.open);
+}, true);
+// Toucher un montant déjà rempli le sélectionne : la saisie le remplace, sans avoir à l'effacer.
+document.addEventListener('focusin', (e) => {
+  const el = e.target;
+  if (el.matches('input[inputmode]') && el.value && !el.readOnly) setTimeout(() => { if (document.activeElement === el) el.setSelectionRange(0, el.value.length); }, 0);
+});
+// Retoucher l'onglet déjà ouvert remonte en haut de l'écran.
+document.querySelector('.onglets').addEventListener('click', (e) => {
+  const a = e.target.closest('a');
+  if (a && a.getAttribute('href') === (location.hash || '#accueil')) {
+    e.preventDefault();
+    window.scrollTo({ top: 0, behavior: animationsReduites() ? 'auto' : 'smooth' });
+  }
+});
+document.addEventListener('touchstart', () => {}, { passive: true }); // active l'effet « appuyé » sur iPhone
+
+// Les feuilles suivent la zone visible : leur bouton reste au-dessus du clavier.
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const suivre = () => {
+    if (Math.abs(vv.scale - 1) > 0.05) return; // zoom à deux doigts : on ne touche à rien
+    const r = document.documentElement;
+    r.style.setProperty('--vue-haut', `${vv.offsetTop}px`);
+    r.style.setProperty('--vue-hauteur', `${vv.height}px`);
+    r.classList.toggle('clavier', window.innerHeight - vv.height > 120);
+  };
+  vv.addEventListener('resize', suivre);
+  vv.addEventListener('scroll', suivre);
+}
+
 let ecranPrecedent = ecranCourant();
+let defilement = 0;
+window.addEventListener('scroll', () => { defilement = window.scrollY; }, { passive: true });
 window.addEventListener('hashchange', () => {
+  const avant = ecranPrecedent;
+  const apres = ecranCourant();
+  etat.defilement[avant] = defilement;
+  ecranPrecedent = apres;
+  if (apres === 'reglages' && !['modele', 'reglages'].includes(avant)) etat.avantReglages = avant === 'projet' ? 'projets' : avant;
   fermerFeuilles();
   rendre();
-  window.scrollTo(0, 0);
-  const quitteModele = ecranPrecedent === 'modele' && ecranCourant() !== 'modele';
-  ecranPrecedent = ecranCourant();
-  if (quitteModele) proposerSauvegardeModele();
+  // En revenant d'un détail, on retrouve la liste là où on l'avait laissée.
+  const retour = (avant === 'projet' && apres === 'projets') || (avant === 'modele' && apres === 'reglages');
+  window.scrollTo(0, retour ? etat.defilement[apres] || 0 : 0);
+  if (!animationsReduites()) $('#vue').animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: 'ease-out' });
+  if (avant === 'modele' && apres !== 'modele') proposerSauvegardeModele();
 });
 
 /** En quittant le Modèle après l'avoir changé : proposer une fois d'exporter une sauvegarde. */
 function proposerSauvegardeModele() {
   if (!modeleASauvegarder() || etat.modelePropose === donnees.modeleModifieLe) return;
   etat.modelePropose = donnees.modeleModifieLe;
-  const form = feuille('Sauvegardez votre modèle', `
-    <div class="alerte-sauvegarde"><span class="carte-modele-icone" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 9.5a4 4 0 0 1-.5 8.5zM12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg></span>
+  feuille('Sauvegardez votre modèle', `
+    <div class="alerte-sauvegarde"><span class="carte-modele-icone">${svg('nuage')}</span>
       <p>Votre <strong>modèle des mois</strong> vient de changer. C'est la base de tous vos mois et le plus long à remplir.</p></div>
     <p>Exportez une sauvegarde et rangez-la hors du téléphone : choisissez <strong>Enregistrer dans Fichiers</strong>, puis <strong>iCloud Drive</strong> (ou Google Drive). Vous pourrez tout restaurer en cas de perte, de changement de téléphone ou de problème avec l'appli.</p>`, {
     texteValider: 'Sauvegarder',
+    texteAnnuler: 'Plus tard',
     onValider: () => { exporter(); return true; },
   });
-  form.querySelector('[data-fermer]').textContent = 'Plus tard';
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') rendre(); });
 

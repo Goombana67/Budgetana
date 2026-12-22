@@ -1,5 +1,10 @@
 # Journal des versions
 
+## v3.0 — 22/12/2026
+- Visuel refait sur tous les écrans, en clair et en sombre : une couleur par domaine, icônes automatiques, grands montants plus lisibles, cinq onglets et Réglages en haut à droite.
+- Ergonomie : saisie par boutons avec le restant affiché en direct, « Annuler » après chaque action, toutes les dépenses par jour avec recherche, destination d'une dépense modifiable, semaines passées repliées, flèches entre les mois, budget par jour.
+- Aucune règle de calcul changée, structure des données inchangée (schéma 3).
+
 ## v2.0 — 07/12/2026
 - Règles du mois réglables : jour de paye (1er du mois, fin du mois précédent, jour précis), non-dépensé (reste dans le mois, semaine suivante, réparti) et dépassement (semaine suivante, réparti). Proposées au premier lancement, modifiables dans Réglages ; les données existantes gardent les règles d'origine.
 - Nouveau mois : date de paye proposée et modifiable. Données au schéma 3 (migration automatique).

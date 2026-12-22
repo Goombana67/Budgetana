@@ -160,6 +160,18 @@ export function creerMois(d, { cle, paye, loisirsBudget, payeDate = null, mainte
   return { donnees: nouv, moisClos };
 }
 
+/** Range une dépense ailleurs dans le même mois (une ligne, ou les loisirs si l'identifiant est vide). */
+export function deplacerMouvement(mois, id, deLigneId, versLigneId) {
+  const liste = (ligneId) => (ligneId ? (mois.lignes.find((l) => l.id === ligneId) || {}).mouvements : mois.loisirs);
+  const de = liste(deLigneId);
+  const vers = liste(versLigneId);
+  const m = de && de.find((x) => x.id === id);
+  if (!m || !vers || de === vers) return false;
+  de.splice(de.indexOf(m), 1);
+  vers.push(m);
+  return true;
+}
+
 // ---------- Export / import ----------
 
 export function preparerExport(d, version, maintenant = new Date()) {

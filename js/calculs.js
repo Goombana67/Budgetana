@@ -87,6 +87,17 @@ export function formatDateLongue(iso) {
   return `${NOMS_JOURS[jourSemaine(iso)]} ${j}/${m}/${a}`;
 }
 
+/** Date dite simplement par rapport à aujourd'hui : « aujourd'hui », « hier », « dans 6 jours », sinon « lun. 21/12 ». */
+export function dateRelative(iso, aujourdhui, { avenir = false } = {}) {
+  if (!iso) return '';
+  const n = ecartJours(aujourdhui, iso);
+  if (n === 0) return 'aujourd\'hui';
+  if (n === -1) return 'hier';
+  if (n === 1) return 'demain';
+  if (avenir) return n > 0 ? `dans ${n} jours` : `il y a ${-n} jours`;
+  return formatDateLongue(iso).slice(0, -5);
+}
+
 // ---------- Mois ----------
 
 export function moisSuivant(cle) {
@@ -455,7 +466,56 @@ export function derniersMouvements(mois, n = 10, projets = []) {
   return mouvementsDuMois(mois, projets).slice(0, n);
 }
 
+/** Mouvements (déjà triés) regroupés par jour, avec le total de chaque jour. */
+export function regrouperParJour(mouvements) {
+  const jours = [];
+  for (const m of mouvements) {
+    let j = jours[jours.length - 1];
+    if (!j || j.date !== m.date) { j = { date: m.date, mouvements: [] }; jours.push(j); }
+    j.mouvements.push(m);
+  }
+  return jours.map((j) => ({ ...j, total: somme(j.mouvements, (m) => m.montant) }));
+}
+
+/** Texte sans accents ni majuscules, pour comparer. */
+export function normaliser(texte) {
+  return String(texte ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+/** Recherche dans les mouvements : note, destination ou montant (« 12,5 » trouve 12,50 €). */
+export function filtrerMouvements(mouvements, recherche) {
+  const q = normaliser(recherche);
+  if (!q) return mouvements;
+  const chiffres = q.replace(/[\s€]/g, '').replace('.', ',');
+  const montant = /^\d+(,\d{0,2})?$/.test(chiffres);
+  return mouvements.filter((m) => normaliser(`${m.note || ''} ${m.destination || ''}`).includes(q)
+    || (montant && montantPourSaisie(Math.abs(m.montant)).startsWith(chiffres)));
+}
+
+/**
+ * Le mois tel qu'il serait avec une dépense de plus, sans rien enregistrer (aperçu pendant la saisie).
+ * `remplace` : identifiant du mouvement en cours de modification, compté à sa nouvelle valeur.
+ */
+export function simulerDepense(mois, { montant, date, ligneId = null, remplace = null }) {
+  const sans = (liste) => (liste || []).filter((m) => m.id !== remplace);
+  const mvt = { id: 'simulation', montant, date, note: '' };
+  return {
+    ...mois,
+    lignes: (mois.lignes || []).map((l) => ({
+      ...l, mouvements: l.id === ligneId ? [...sans(l.mouvements), mvt] : sans(l.mouvements),
+    })),
+    loisirs: ligneId ? sans(mois.loisirs) : [...sans(mois.loisirs), mvt],
+  };
+}
+
 // ---------- Loisirs par semaine ----------
+
+/** Ce qu'on peut dépenser par jour, d'aujourd'hui à la fin (incluse), arrondi à l'euro du dessous. Null s'il ne reste rien. */
+export function parJour(restant, aujourdhui, fin) {
+  const jours = ecartJours(aujourdhui, fin) + 1;
+  if (restant <= 0 || jours < 1) return null;
+  return { jours, montant: Math.floor(restant / jours / 100) * 100 };
+}
 
 /**
  * État des loisirs du mois : semaines avec budget, dépensé, restant, mouvements,
